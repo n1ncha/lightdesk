@@ -73,7 +73,7 @@ struct OutputView: View {
                 } header: {
                     Text("Safety")
                 } footer: {
-                    Text("Flashing light can trigger seizures in some people. Raw faders can still reach a light's strobe channel.")
+                    Text("Flashing light can trigger seizures in some people. The All channels layout on the Faders page can still reach a light's strobe channel.")
                 }
             }
             .navigationTitle("Output")

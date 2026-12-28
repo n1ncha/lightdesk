@@ -1,7 +1,28 @@
 import SwiftUI
 
-/// Raw DMX channels, for testing and for anything that isn't patched.
 struct FadersView: View {
+    @AppStorage("showsAllChannels") private var showsAllChannels = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Faders").font(.largeTitle.bold())
+                Spacer()
+                Picker("Layout", selection: $showsAllChannels) {
+                    Text("Controller").tag(false)
+                    Text("All channels").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+            }
+            if showsAllChannels { AllChannelsView() } else { ScannerDeskView() }
+        }
+        .padding(16)
+    }
+}
+
+/// Raw DMX channels, for testing and for anything that isn't patched.
+private struct AllChannelsView: View {
     @Environment(AppModel.self) private var model
     @State private var universe = 0
     @State private var page = 0
@@ -10,7 +31,6 @@ struct FadersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 20) {
-                Text("Faders").font(.largeTitle.bold())
                 Spacer()
                 Stepper("Universe \(universe)", value: $universe, in: 0...ArtNet.maxUniverse).fixedSize()
                 Stepper("Channels \(page * perPage + 1)–\((page + 1) * perPage)", value: $page, in: 0...(512 / perPage - 1))
@@ -29,7 +49,6 @@ struct FadersView: View {
             Text("Moving a fader takes over that channel (orange) until you release it. Tap its number to release one.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        .padding(20)
     }
 
     private func channel(_ number: Int) -> some View {

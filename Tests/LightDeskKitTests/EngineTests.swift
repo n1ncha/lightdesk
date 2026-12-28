@@ -422,6 +422,47 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(song.beatOne), 4 * 60 / 60.1, accuracy: 0.001)
     }
 
+    // MARK: Scanners
+
+    func testScannerDesk() {
+        XCTAssertEqual([1, 2, 3, 12].map { ScannerDesk.address(scanner: $0, channel: 1) }, [1, 17, 33, 177])
+        XCTAssertEqual(ScannerDesk.address(scanner: 12, channel: 16), 192)
+        var show = Show()
+        let kinta = Fixture(name: "Kinta", profile: .miniKinta, address: 1)
+        let left = Fixture(name: "Left", profile: .ukingPar, address: 17), right = Fixture(name: "Right", profile: .ukingPar, address: 33)
+        let mover = Fixture(name: "Mover", profile: FixtureProfile.builtIns[9], address: 60), rgb = Fixture(name: "RGB", profile: FixtureProfile.builtIns[1], address: 100)
+        show.fixtures = [kinta, left, right, mover, rgb]
+        XCTAssertEqual(ScannerDesk.fixtures(scanner: 2, in: show).map(\.name), ["Left"])
+        XCTAssertEqual(ScannerDesk.fixtures(scanner: 5, in: show).map(\.name), ["Mover"], "one that runs over from scanner 4")
+        XCTAssertTrue(ScannerDesk.fixtures(scanner: 9, in: show).isEmpty)
+        var s = ControlState(show: show)
+        s.setFader(1, scanners: [2, 3], to: 200, allowStrobe: false); s.setFader(2, scanners: [2, 3], to: 90, allowStrobe: false)
+        s.setFader(2, scanners: [1, 2], to: 91, allowStrobe: false)
+        XCTAssertEqual(s.overrides[0]?[17], 200); XCTAssertEqual(s.overrides[0]?[33], 200); XCTAssertEqual(s.overrides[0]?[18], 91)
+        XCTAssertNil(s.overrides[0]?[2], "the Kinta's strobe is left alone"); XCTAssertEqual(s.overrides[0]?[34], 90)
+        s.setFader(2, scanners: [1], to: 5, allowStrobe: true); XCTAssertEqual(s.overrides[0]?[2], 5); s.setOverride(universe: 0, channel: 2, value: nil)
+        s.setFader(1, scanners: [1], to: 28, allowStrobe: false); s.setFader(3, scanners: [1], to: 140, allowStrobe: false)
+        for (c, v) in [(60, 77), (61, 33), (65, 255), (100, 12), (101, 0), (102, 250), (180, 9)] { s.setOverride(universe: 0, channel: c, value: UInt8(v)) }
+        let before = s.render()
+        s.master = 0.5; s.blackout = true
+        s.recordScene(at: 0)
+        s.master = 1; s.blackout = false
+        XCTAssertEqual(s.render(), before, "recording changes nothing you can see")
+        XCTAssertEqual(s.overrides, [0: [180: 9]], "only a channel without a light is still held")
+        XCTAssertEqual(s.show.scenes.count, 1)
+        s.reset(show.fixtures.map(\.id)); XCTAssertNotEqual(s.render(), before)
+        s.setFader(1, scanners: [2], to: 3, allowStrobe: false)
+        s.show.scenes[0].fadeSeconds = 0; s.show.scenes[0].name = "Mine"
+        let id = s.show.scenes[0].id
+        s.pressScene(s.show.scenes[0]); XCTAssertEqual(s.render(), before, "the scene brings it back, over held faders")
+        s.apply(Effect(kind: .pulse, fixtureIDs: [left.id, right.id])); s.setFader(3, scanners: [2], to: 255, allowStrobe: false)
+        s.recordScene(at: 0)
+        XCTAssertEqual(s.show.scenes.count, 1); XCTAssertEqual(s.show.scenes[0].id, id); XCTAssertEqual(s.show.scenes[0].name, "Mine")
+        XCTAssertEqual(s.show.scenes[0].effects.first?.fixtureIDs, [right.id], "a light nobody touched keeps its trick")
+        XCTAssertEqual(s.show.scenes[0].look[left.id]?["green"], 1)
+        s.recordScene(at: 1); XCTAssertEqual(s.show.scenes.count, 2)
+    }
+
     // MARK: Performing
 
     func testRecordingOverALoop() {
