@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 /// Lines the lights up with a speaker that plays late.

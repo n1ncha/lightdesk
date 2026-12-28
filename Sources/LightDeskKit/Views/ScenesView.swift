@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 struct ScenesView: View {

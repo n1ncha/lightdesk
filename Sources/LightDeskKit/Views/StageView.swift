@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 /// The beginner page: a pretend stage, a few big controls, and the DMX behind them.

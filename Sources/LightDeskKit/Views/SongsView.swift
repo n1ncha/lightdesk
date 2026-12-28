@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 /// Plays a song and changes the lights at each section.

@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 enum DeskPage: String, CaseIterable, Identifiable {

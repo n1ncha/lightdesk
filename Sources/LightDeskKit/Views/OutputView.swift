@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 struct OutputView: View {

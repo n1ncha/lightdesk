@@ -1,5 +1,4 @@
 import Foundation
-import LightDeskCore
 
 /// Drawing a song as blocks, one track for each light.
 extension AppModel {

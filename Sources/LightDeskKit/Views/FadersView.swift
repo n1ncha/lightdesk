@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 /// Raw DMX channels, for testing and for anything that isn't patched.

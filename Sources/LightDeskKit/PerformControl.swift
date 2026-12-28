@@ -1,5 +1,4 @@
 import Foundation
-import LightDeskCore
 
 /// Playing the lights by hand while the song plays, and recording that onto the grid in layers or takes.
 extension AppModel {

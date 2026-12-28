@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import LightDeskCore
 
 /// Listens to the room and follows the beat. Sound is measured as it arrives and never saved or sent.
 ///

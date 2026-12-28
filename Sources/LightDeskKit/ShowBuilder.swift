@@ -1,5 +1,4 @@
 import Foundation
-import LightDeskCore
 
 /// Makes a light show for the song that's open.
 ///

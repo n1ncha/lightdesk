@@ -18,6 +18,6 @@ struct MyApp: App {
 
 The project needs the Local Network capability. Microphone and Media Library are for songs.
 
-The engine is tested with `swift test --filter LightDeskCoreTests` on a Mac.
+The engine is tested with `swift test` on a Mac.
 
 Strobe and fast flashing can trigger seizures. Strobe controls are hidden until they're turned on.

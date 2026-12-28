@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import LightDeskCore
 
 /// Where the iPad's sound is going.
 struct Speaker: Equatable {

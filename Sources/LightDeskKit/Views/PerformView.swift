@@ -1,4 +1,3 @@
-import LightDeskCore
 import SwiftUI
 
 /// Record, loop and pad settings, next to the video.

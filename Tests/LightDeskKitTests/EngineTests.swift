@@ -1,5 +1,5 @@
 import XCTest
-@testable import LightDeskCore
+@testable import LightDeskKit
 
 final class CoreTests: XCTestCase {
     let rgbw = FixtureProfile.builtIns[2], dimmer = FixtureProfile.builtIns[0], drgb = FixtureProfile.builtIns[5]

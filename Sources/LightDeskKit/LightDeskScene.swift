@@ -1,9 +1,8 @@
-@_exported import LightDeskCore
 import SwiftUI
 import UIKit
 
 /// Shown in the app, to tell whether an update has arrived.
-let lightDeskVersion = "13"
+let lightDeskVersion = "14"
 
 public typealias NamedColor = (name: String, r: Double, g: Double, b: Double)
 

@@ -1,5 +1,4 @@
 import Foundation
-import LightDeskCore
 import Observation
 
 @MainActor
