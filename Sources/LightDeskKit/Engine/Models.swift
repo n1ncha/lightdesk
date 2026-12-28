@@ -89,6 +89,13 @@ public struct FixtureProfile: Codable, Equatable, Hashable, Identifiable, Sendab
     public var hasIntensity: Bool { channels.contains { $0.attribute == .dimmer || $0.attribute.isEmitter || $0.isSwitched } }
     /// Lights that are only ever on or off.
     public var isOnOff: Bool { !has(.dimmer) && channels.contains { $0.isSwitched } }
+    /// Channel that spins the light. On the Mini Kinta, its low values turn the light to an exact place instead.
+    public var spinChannel: ProfileChannel? { channels.first { $0.name == "Spin" } }
+    public var canTurn: Bool { id == Self.miniKinta.id && spinChannel != nil }
+    /// The places it can turn to, as channel values. 0 does nothing, and from 128 it spins.
+    static let places = 1.0 / 255 ... 127.0 / 255
+    static let middlePlace = 64.0 / 255
+
     /// Channel that picks from fixed colors.
     public var colorChoices: ProfileChannel? {
         channels.first { c in c.options?.contains { $0.rgb != nil } == true }

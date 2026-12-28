@@ -9,7 +9,11 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
     public var red, green, blue: Double
     public var level: Double
     public var motion: Motion
-    /// The name of a spin setting, for lights that have one.
+    /// Turns one way for high notes and the other way for low ones, instead of spinning.
+    public static let turnsWithNotes = "Notes"
+    public var turnsWithNotes: Bool { spin == Self.turnsWithNotes }
+
+    /// The name of a spin setting, for lights that have one, or `turnsWithNotes`.
     public var spin: String
     /// Lights with fixed colors change with the notes of the tune.
     public var followsTune: Bool
@@ -205,7 +209,8 @@ extension SongGrid {
                         (look.red, look.green, look.blue) = (color[0], color[1], color[2])
                     }
                     if let channel = light.profile.channels.first(where: { $0.name == "Spin" }), let value = values[channel.key] {
-                        look.spin = channel.option(for: value)?.name ?? "Stop"
+                        let isPlace = light.profile.canTurn && FixtureProfile.places.contains(value)
+                        look.spin = isPlace ? BlockLook.turnsWithNotes : channel.option(for: value)?.name ?? "Stop"
                     }
                     look.followsTune = section.followsTune == true
                 }

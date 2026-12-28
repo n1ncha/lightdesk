@@ -42,6 +42,14 @@ public struct SongAnalysis: Codable, Equatable, Sendable {
 
     /// The last note in a stretch of time, not counting its very start.
     public func note(after start: Double, upTo now: Double) -> Note? { notes.last { $0.time <= now && $0.time > start } }
+
+    /// Whether a note is high compared with the ones around it, so quiet low verses have high notes too.
+    public func isHigh(_ note: Note) -> Bool {
+        guard let i = notes.firstIndex(where: { $0.time >= note.time }) else { return note.pitch >= 0.5 }
+        let near = notes[max(0, i - 6)...min(notes.count - 1, i + 6)].map(\.pitch).sorted()
+        let middle = (near[(near.count - 1) / 2] + near[near.count / 2]) / 2
+        return note.pitch == middle ? note.pitch >= 0.5 : note.pitch > middle
+    }
 }
 
 /// Keeps a small copy of a song's sound, just good enough to study.

@@ -516,11 +516,16 @@ final class AppModel {
         if isGridOn { playGrid(at: time + 0.03) } else if let section { play(section) }
         // The lights that follow the tune, or nil for all of them.
         let singers = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.followsTune).keys) : nil
-        let hasSingers = singers.map { !$0.isEmpty } ?? (section?.followsTune == true)
+        let turners = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.turnsWithNotes).keys) : nil
+        let hasSingers = isGridOn ? singers?.isEmpty == false || turners?.isEmpty == false : section?.followsTune == true
         // A jump back starts over, but a tiny step back mustn't repeat a note.
         let noteStart = lastNoteCheck > time + 0.5 ? time - 0.1 : max(lastNoteCheck, time - 0.2)
         if hasSingers, let note = song.analysis?.note(after: noteStart, upTo: time + 0.03) {
-            edit { $0.show(note: note.pitch, on: singers) }
+            let isHigh = song.analysis?.isHigh(note) == true
+            edit { state in
+                state.show(note: note.pitch, on: singers)
+                state.turn(isHigh: isHigh, on: turners)
+            }
         }
         lastNoteCheck = lastNoteCheck > time + 0.5 ? time + 0.03 : max(lastNoteCheck, time + 0.03)
         if hearing != .following, let bpm = song.bpm {

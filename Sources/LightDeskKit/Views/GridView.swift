@@ -362,9 +362,13 @@ private struct LookSheet: View {
                     Text("Kinta spin").font(.headline)
                     Picker("Kinta spin", selection: $look.spin) {
                         ForEach(["Stop", "Slow", "Medium", "Fast"], id: \.self) { Text($0).tag($0) }
+                        if model.canFollowTune || look.turnsWithNotes { Text("With notes").tag(BlockLook.turnsWithNotes) }
                     }
                     .pickerStyle(.segmented)
-                    if model.canFollowTune || look.followsTune { Toggle("Kinta follows the tune", isOn: $look.followsTune) }
+                    if look.turnsWithNotes {
+                        Text("High notes turn the Kinta one way, and low notes turn it back.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if model.canFollowTune || look.followsTune { Toggle("Notes change the Kinta's color", isOn: $look.followsTune) }
                     if !isNew {
                         Button("Delete look", role: .destructive) { model.deleteLook(look.id); dismiss() }
                             .buttonStyle(.bordered)

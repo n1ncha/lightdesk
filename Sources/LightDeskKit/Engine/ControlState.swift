@@ -189,13 +189,16 @@ public struct ControlState: Sendable {
     /// Gives a light the look of its block, or turns it off if it has none.
     public mutating func wear(_ look: BlockLook?, on id: UUID) {
         guard let profile = fixture(id)?.profile else { return }
+        let place = profile.spinChannel.map { value(id, $0.key) } ?? 0
         reset([id])
         activeSceneID = nil
         set([id], Attribute.dimmer.rawValue, to: look?.level ?? 0)
         guard let look else { return }
         setColor([id], r: look.red, g: look.green, b: look.blue)
-        if let spin = profile.channels.first(where: { $0.name == "Spin" }),
-           let option = spin.options?.first(where: { $0.name == look.spin }) {
+        if look.turnsWithNotes, profile.canTurn, let spin = profile.spinChannel {
+            // A new block carries on from where the light was pointing.
+            set([id], spin.key, to: FixtureProfile.places.contains(place) ? place : FixtureProfile.middlePlace)
+        } else if let spin = profile.spinChannel, let option = spin.options?.first(where: { $0.name == look.spin }) {
             set([id], spin.key, to: option.value)
         }
         // Once per beat, or every other beat in fast songs.

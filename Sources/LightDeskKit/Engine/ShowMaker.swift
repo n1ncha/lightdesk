@@ -42,8 +42,13 @@ public enum ShowMaker {
             desk.set(beatLights, Attribute.dimmer.rawValue, to: level)
             desk.setColor(beatLights + tuneLights, r: color.r, g: color.g, b: color.b)
             for id in tuneLights {
-                guard let channel = desk.fixture(id)?.profile.channels.first(where: { $0.name == "Spin" }),
-                      let option = channel.options?.first(where: { $0.name == spin }) else { continue }
+                guard let profile = desk.fixture(id)?.profile, let channel = profile.spinChannel else { continue }
+                if profile.canTurn && !analysis.notes.isEmpty {
+                    // The notes turn it from here.
+                    desk.set([id], channel.key, to: FixtureProfile.middlePlace)
+                    continue
+                }
+                guard let option = channel.options?.first(where: { $0.name == spin }) else { continue }
                 desk.set([id], channel.key, to: option.value)
             }
         }
@@ -113,10 +118,25 @@ extension ControlState {
             guard let channel = f.profile.colorChoices else { continue }
             let colors = (channel.options ?? []).filter { $0.rgb?.count == 3 }.sorted { rank($0) < rank($1) }
             guard colors.count > 1 else { continue }
-            var pick = min(colors.count - 1, max(0, Int(pitch * Double(colors.count))))
+            // Green gets twice the notes of the other colors.
+            var slots = Array(colors.indices)
+            if let green = colors.firstIndex(where: { $0.rgb == [0, 1, 0] }) { slots.insert(green, at: green) }
+            var pick = slots[min(slots.count - 1, max(0, Int(pitch * Double(slots.count))))]
             // Every note should show, even if it's close to the last one.
             if channel.option(for: value(f.id, channel.key)) == colors[pick] { pick = pick > 0 ? pick - 1 : 1 }
             set([f.id], channel.key, to: colors[pick].value)
+        }
+    }
+
+    /// Turns lights one way for a high note and the other way for a low one. Each step covers part of the
+    /// way that's left, so there's always room for another. Lights that are stopped or spinning are left alone.
+    public mutating func turn(isHigh: Bool, on lights: Set<UUID>? = nil) {
+        for f in show.fixtures where lights?.contains(f.id) != false && f.profile.canTurn {
+            guard let channel = f.profile.spinChannel else { continue }
+            let now = value(f.id, channel.key), places = FixtureProfile.places
+            guard places.contains(now) else { continue }
+            let end = isHigh ? places.upperBound : places.lowerBound
+            set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * 0.35)))
         }
     }
 

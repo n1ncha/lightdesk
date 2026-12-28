@@ -410,6 +410,8 @@ final class CoreTests: XCTestCase {
         d.set([k.id], "dimmer", to: 1)
         d.show(note: 0); let low = d.render()[0]![0]; XCTAssertEqual(low, 43, "blue")
         d.show(note: 0); XCTAssertNotEqual(d.render()[0]![0], low, "a repeated note still shows")
+        let colors = stride(from: 0.0, through: 1, by: 0.01).map { p -> UInt8 in d.set([k.id], "colorWheel", to: 243.0 / 255); d.show(note: p); return d.render()[0]![0] }
+        XCTAssertEqual(Set(colors).count, 7); XCTAssertEqual(colors.filter { $0 == 28 }.count, 25, "a quarter of the notes are green")
         XCTAssertEqual(a.note(after: 11, upTo: 12)?.time, 12); XCTAssertNil(a.note(after: 12, upTo: 12.9))
         XCTAssertTrue(ShowMaker.make(a, title: "", bpm: 120, show: Show(), idea: -1).scenes.allSatisfy { $0.look.isEmpty })
     }
@@ -577,6 +579,28 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(d.render()[0]![0], 0); XCTAssertEqual(d.render()[0]![16], 0); XCTAssertTrue(d.effects.isEmpty)
     }
 
+    func testNotesTurnTheKinta() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
+        var d = desk(k, l)
+        func place() -> Int { Int(d.render()[0]![2]) }
+        let notes = BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes)
+        d.wear(notes, on: k.id); XCTAssertEqual(place(), 64, "starts in the middle")
+        let par = Array(d.render()[0]![16..<23])
+        for start in [true, false] {
+            for _ in 0..<5 { let old = place(); d.turn(isHigh: start); XCTAssertTrue(start ? place() > old : place() < old, "a run of notes keeps going the same way") }
+            for _ in 0..<40 { d.turn(isHigh: start); XCTAssertTrue((1...127).contains(place()), "never starts spinning") }
+            let old = place(); d.turn(isHigh: !start); XCTAssertGreaterThan(abs(place() - old), 30, "then back the other way")
+        }
+        let here = place(); d.wear(notes, on: k.id); XCTAssertEqual(place(), here, "a new block doesn't jump")
+        XCTAssertEqual(Array(d.render()[0]![16..<23]), par)
+        d.turn(isHigh: true, on: []); XCTAssertEqual(place(), here)
+        for (spin, value) in [("Stop", 0), ("Fast", 255)] {
+            d.wear(BlockLook(name: "s", red: 1, green: 0, blue: 0, spin: spin), on: k.id); d.turn(isHigh: true); XCTAssertEqual(place(), value, "left alone")
+        }
+        let low = [0.1, 0.2, 0.1, 0.3, 0.1, 0.2, 0.3, 0.1], song = SongAnalysis(parts: [], notes: low.enumerated().map { .init(time: Double($0.offset), pitch: $0.element) }, end: 9)
+        let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
+    }
+
     func testPartsBecomeBlocks() throws {
         let k = Fixture(name: "Kinta", profile: .miniKinta)
         let l = Fixture(name: "l", profile: .ukingPar, address: 17), r = Fixture(name: "r", profile: .ukingPar, address: 33)
@@ -595,6 +619,7 @@ final class CoreTests: XCTestCase {
         XCTAssertNotEqual(g.looks(at: 10.25)[l.id] == nil, g.looks(at: 10.75)[l.id] == nil)
         XCTAssertEqual(looks.first { $0.id == g.looks(at: 35)[l.id] }?.motion, .rainbow)
         XCTAssertEqual(looks.first { $0.id == g.looks(at: 5)[k.id] }?.followsTune, true)
+        XCTAssertEqual(looks.first { $0.id == g.looks(at: 5)[k.id] }?.spin, BlockLook.turnsWithNotes)
         XCTAssertTrue(g.looks(at: 41).isEmpty, "dark at the end")
         let count = looks.count; _ = SongGrid.from(song, show: show, length: 45, looks: &looks); XCTAssertEqual(looks.count, count, "looks are reused")
         song.grid = g; show.songs = [song]; show.looks = looks
