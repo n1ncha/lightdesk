@@ -9,6 +9,12 @@ public enum ScannerDesk {
     /// Scanner 1 starts at DMX channel 1, scanner 2 at 17, scanner 3 at 33, and so on.
     public static func address(scanner: Int, channel: Int) -> Int { (scanner - 1) * channels + channel }
 
+    /// The chosen scanners as text, to keep them in the app's settings.
+    public static func text(for chosen: Set<Int>) -> String { chosen.sorted().map(String.init).joined(separator: ",") }
+    public static func scanners(from text: String) -> Set<Int> {
+        Set(text.split(separator: ",").compactMap { Int($0) }.filter { (1...scanners).contains($0) })
+    }
+
     /// The light on a DMX channel, and what the channel does.
     public static func patched(_ address: Int, in show: Show) -> (fixture: Fixture, channel: ProfileChannel)? {
         for f in show.fixtures where f.universe == universe && address >= f.address && address <= f.lastAddress {

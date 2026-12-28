@@ -4,14 +4,20 @@ import SwiftUI
 struct ScannerDeskView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("allowStrobe") private var allowStrobe = false
-    @State private var scanners: Set<Int> = [1]
-    @State private var isPageB = false
-    @State private var bank = 0
+    // These are kept, so the controller is as he left it when he comes back.
+    @AppStorage("deskScanners") private var savedScanners = "1"
+    @AppStorage("deskPageB") private var isPageB = false
+    @AppStorage("deskBank") private var savedBank = 0
     @State private var isRecording = false
     /// The scene that's about to be recorded over.
     @State private var replacing: Int?
     /// The last fader moved, for the display.
-    @State private var lastChannel = 1
+    @AppStorage("deskChannel") private var lastChannel = 1
+
+    private var scanners: Set<Int> { ScannerDesk.scanners(from: savedScanners) }
+    /// There's always a bank with room for one more scene. A kept bank may be gone if scenes were deleted.
+    private var banks: Int { model.show.scenes.count / 8 + 1 }
+    private var bank: Int { min(max(0, savedBank), banks - 1) }
 
     private var firstScanner: Int? { scanners.min() }
 
@@ -78,7 +84,7 @@ struct ScannerDeskView: View {
     private func scannerButton(_ n: Int) -> some View {
         let isOn = scanners.contains(n)
         let names = ScannerDesk.fixtures(scanner: n, in: model.show).map(\.name).joined(separator: ", ")
-        return Button { if isOn { scanners.remove(n) } else { scanners.insert(n) } } label: {
+        return Button { savedScanners = ScannerDesk.text(for: scanners.symmetricDifference([n])) } label: {
             HStack(spacing: 6) {
                 led(isOn, .red)
                 Text("\(n)").font(.callout.bold()).monospacedDigit()
@@ -178,16 +184,14 @@ struct ScannerDeskView: View {
     // MARK: Scenes
 
     private var sceneButtons: some View {
-        // There's always a bank with room for one more scene.
-        let banks = model.show.scenes.count / 8 + 1
-        return HStack(spacing: 6) {
+        HStack(spacing: 6) {
             key("REC", isOn: isRecording) { isRecording.toggle() }
                 .accessibilityLabel(isRecording ? "Cancel recording" : "Record a scene")
                 .disabled(model.show.fixtures.isEmpty)
             ForEach(0..<8, id: \.self) { n in sceneButton(bank * 8 + n, n + 1) }
             VStack(spacing: 4) {
-                key("▲", isOn: false) { bank = min(banks - 1, bank + 1) }.accessibilityLabel("Next bank").disabled(bank >= banks - 1)
-                key("▼", isOn: false) { bank = max(0, bank - 1) }.accessibilityLabel("Previous bank").disabled(bank == 0)
+                key("▲", isOn: false) { savedBank = min(banks - 1, bank + 1) }.accessibilityLabel("Next bank").disabled(bank >= banks - 1)
+                key("▼", isOn: false) { savedBank = max(0, bank - 1) }.accessibilityLabel("Previous bank").disabled(bank == 0)
             }
             .frame(width: 44)
         }

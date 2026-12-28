@@ -427,6 +427,8 @@ final class CoreTests: XCTestCase {
     func testScannerDesk() {
         XCTAssertEqual([1, 2, 3, 12].map { ScannerDesk.address(scanner: $0, channel: 1) }, [1, 17, 33, 177])
         XCTAssertEqual(ScannerDesk.address(scanner: 12, channel: 16), 192)
+        for chosen: Set<Int> in [[], [1], [3, 2, 12]] { XCTAssertEqual(ScannerDesk.scanners(from: ScannerDesk.text(for: chosen)), chosen) }
+        XCTAssertEqual(ScannerDesk.scanners(from: "2,x,99,0"), [2])
         var show = Show()
         let kinta = Fixture(name: "Kinta", profile: .miniKinta, address: 1)
         let left = Fixture(name: "Left", profile: .ukingPar, address: 17), right = Fixture(name: "Right", profile: .ukingPar, address: 33)
