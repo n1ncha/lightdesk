@@ -17,6 +17,8 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
     public var spin: String
     /// Lights with fixed colors change with the notes of the tune.
     public var followsTune: Bool
+    /// The Mini Kinta colors those notes go through, or nil for the usual ones.
+    public var kintaColors: [Int]?
 
     public init(id: UUID = UUID(), name: String, red: Double, green: Double, blue: Double, level: Double = 1,
                 motion: Motion = .steady, spin: String = "Stop", followsTune: Bool = false) {
@@ -24,7 +26,7 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
         self.level = level; self.motion = motion; self.spin = spin; self.followsTune = followsTune
     }
 
-    var isValid: Bool { [red, green, blue, level].allSatisfy { (0...1).contains($0) } }
+    var isValid: Bool { [red, green, blue, level].allSatisfy { (0...1).contains($0) } && KintaColor.isValid(kintaColors) }
 
     /// The same apart from its name.
     func matches(_ other: BlockLook) -> Bool {
@@ -213,6 +215,10 @@ extension SongGrid {
                         look.spin = isPlace ? BlockLook.turnsWithNotes : channel.option(for: value)?.name ?? "Stop"
                     }
                     look.followsTune = section.followsTune == true
+                    if look.followsTune, light.profile.id == FixtureProfile.miniKinta.id, let colors = section.kintaColors {
+                        look.name = "\(section.name) \(light.name)"
+                        look.setKintaColors(colors)
+                    }
                 }
                 if effects.contains(where: { $0.kind == .rainbow }) {
                     look.motion = .rainbow

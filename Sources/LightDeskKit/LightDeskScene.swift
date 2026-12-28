@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Shown in the app, to tell whether an update has arrived.
-let lightDeskVersion = "22"
+let lightDeskVersion = "23"
 
 public typealias NamedColor = (name: String, r: Double, g: Double, b: Double)
 

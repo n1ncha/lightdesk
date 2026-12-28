@@ -11,6 +11,8 @@ public struct SongSection: Codable, Equatable, Identifiable, Sendable {
     public var trick: EffectKind?
     /// Lights with fixed colors change with the notes of the tune.
     public var followsTune: Bool?
+    /// The Mini Kinta colors those notes go through, or nil for the usual ones.
+    public var kintaColors: [Int]?
 
     public init(id: UUID = UUID(), name: String, start: Double, sceneID: UUID? = nil, trick: EffectKind? = nil) {
         self.id = id; self.name = name; self.start = start; self.sceneID = sceneID; self.trick = trick
@@ -111,7 +113,7 @@ public struct Song: Codable, Equatable, Identifiable, Sendable {
             && (heardDelay.map { (0...10).contains($0) } ?? true)
             && (videoID.map(Self.isVideoID) ?? true)
             && (audioFile.map(Self.isFileName) ?? true)
-            && sections.allSatisfy { $0.start.isFinite && $0.start >= 0 }
+            && sections.allSatisfy { $0.start.isFinite && $0.start >= 0 && KintaColor.isValid($0.kintaColors) }
             && (bpm.map { (20...240).contains($0) } ?? true)
             && (beatOne.map { $0.isFinite && abs($0) < 1e6 } ?? true)
     }

@@ -537,12 +537,18 @@ final class AppModel {
         let singers = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.followsTune).keys) : nil
         let turners = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.turnsWithNotes).keys) : nil
         let hasSingers = isGridOn ? singers?.isEmpty == false || turners?.isEmpty == false : section?.followsTune == true
+        var colors: [UUID: [Int]] = [:]
+        if isGridOn {
+            for (light, look) in wornLooks ?? [:] { colors[light] = look.kintaColors }
+        } else if let set = section?.kintaColors {
+            for light in show.fixtures where light.profile.id == FixtureProfile.miniKinta.id { colors[light.id] = set }
+        }
         // A jump back starts over, but a tiny step back mustn't repeat a note.
         let noteStart = lastNoteCheck > time + 0.5 ? time - 0.1 : max(lastNoteCheck, time - 0.2)
         if hasSingers, let note = song.analysis?.note(after: noteStart, upTo: time + 0.03) {
             let isHigh = song.analysis?.isHigh(note) == true
             edit { state in
-                state.show(note: note.pitch, on: singers)
+                state.show(note: note.pitch, on: singers, colors: colors)
                 state.turn(isHigh: isHigh, on: turners)
             }
             lastColorTime = time
@@ -555,7 +561,7 @@ final class AppModel {
             if isWaiting { lastColorTime = time }
             edit { state in
                 state.glide(on: turners)
-                if isWaiting { state.nextColor(on: singers) }
+                if isWaiting { state.nextColor(on: singers, colors: colors) }
             }
         }
         lastNoteCheck = lastNoteCheck > time + 0.5 ? time + 0.03 : max(lastNoteCheck, time + 0.03)

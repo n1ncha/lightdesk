@@ -16,7 +16,8 @@ public enum ShowMaker {
     ]
     public static let ideaCount = 4
 
-    public static func make(_ analysis: SongAnalysis, title: String, bpm: Double, show: Show, idea: Int)
+    public static func make(_ analysis: SongAnalysis, title: String, bpm: Double, show: Show, idea: Int,
+                            random: inout some RandomNumberGenerator)
         -> (sections: [SongSection], scenes: [LightScene]) {
         let beatLights = show.fixtures.filter { $0.profile.hasColor }.map(\.id)
         let tuneLights = show.fixtures.filter { !$0.profile.hasColor && $0.profile.colorChoices != nil }.map(\.id)
@@ -56,14 +57,14 @@ public enum ShowMaker {
         let lastBig = analysis.parts.lastIndex { $0.level == .big }
         let bigCount = analysis.parts.filter { $0.level == .big }.count
         var seen: [SongAnalysis.Level: Int] = [:]
+        let names = partNames(analysis)
         for (i, part) in analysis.parts.enumerated() {
             let turn = seen[part.level, default: 0]
             seen[part.level] = turn + 1
             let which = turn % 2, letter = which == 0 ? "A" : "B"
-            let id: UUID, name: String
+            let id: UUID, name = names[i]
             switch part.level {
             case .quiet:
-                name = i == 0 ? "Intro" : "Quiet part"
                 id = scene("Quiet \(letter)", fade: 2) { desk in
                     paint(&desk, look.quiet[which], level: 0.45, spin: "Stop")
                     if !beatLights.isEmpty {
@@ -71,7 +72,6 @@ public enum ShowMaker {
                     }
                 }
             case .steady:
-                name = i == 0 ? "Intro" : "Steady part"
                 id = scene("Steady \(letter)", fade: 0.5) { desk in
                     paint(&desk, look.steady[which], level: 0.75, spin: "Slow")
                     if !beatLights.isEmpty {
@@ -79,7 +79,6 @@ public enum ShowMaker {
                     }
                 }
             case .big where i == lastBig && bigCount > 1:
-                name = "Finale"
                 id = scene("Finale", fade: 0) { desk in
                     paint(&desk, look.big[0], level: 1, spin: "Fast")
                     if !beatLights.isEmpty {
@@ -88,7 +87,6 @@ public enum ShowMaker {
                     }
                 }
             case .big:
-                name = "Big part"
                 id = scene("Big \(letter)", fade: 0) { desk in
                     paint(&desk, look.big[which], level: 1, spin: "Medium")
                     if beatLights.count > 1 {
@@ -107,14 +105,36 @@ public enum ShowMaker {
         let dark = scene("Dark", fade: 2) { _ in }
         let end = max(analysis.end, (sections.last?.start ?? 0) + 1)
         sections.append(SongSection(name: "End", start: end, sceneID: dark))
+        // Every kind of part has its own colors on the Kinta.
+        var kinds: [String] = []
+        for name in names where !kinds.contains(name) { kinds.append(name) }
+        let sets = KintaColor.sets(kinds.count, using: &random)
+        for i in sections.indices where sections[i].followsTune == true { sections[i].kintaColors = kinds.firstIndex(of: sections[i].name).map { sets[$0] } }
         return (sections, scenes)
+    }
+
+    /// A guess at what each part is, from how loud it is and where it comes.
+    static func partNames(_ analysis: SongAnalysis) -> [String] {
+        let parts = analysis.parts, last = parts.count - 1
+        var names = parts.map { $0.level == .big ? "Chorus" : "Verse" }
+        guard last > 0 else { return names }
+        if parts[0].level != .big || parts[1].start - parts[0].start < 25 { names[0] = "Intro" }
+        if last > 1 && parts[last].level != .big { names[last] = "Outro" }
+        // A bridge comes late, just before the chorus returns for the last time.
+        if let end = names.lastIndex(of: "Chorus"), let i = names[..<end].lastIndex(of: "Verse"), names[..<i].contains("Verse") {
+            let choruses = (0..<i).filter { names[$0] == "Chorus" && names[$0 + 1] != "Chorus" }.count
+            if choruses >= 2 || (choruses == 1 && parts[i].level == .quiet) { names[i] = "Bridge" }
+        }
+        return names
     }
 }
 
 extension ControlState {
     /// Changes lights with fixed colors for a note: low notes are blue, high ones red and white.
-    public mutating func show(note pitch: Double, on lights: Set<UUID>? = nil) {
+    /// A light with its own set of colors goes through those instead.
+    public mutating func show(note pitch: Double, on lights: Set<UUID>? = nil, colors sets: [UUID: [Int]] = [:]) {
         for f in show.fixtures where lights?.contains(f.id) != false && !f.profile.hasColor && value(f.id, Attribute.dimmer.rawValue) > 0 {
+            if let set = sets[f.id] { step(f, through: set); continue }
             guard let channel = f.profile.colorChoices else { continue }
             let colors = (channel.options ?? []).filter { $0.rgb?.count == 3 }.sorted { rank($0) < rank($1) }
             guard colors.count > 1 else { continue }
@@ -128,9 +148,16 @@ extension ControlState {
         }
     }
 
+    private mutating func step(_ light: Fixture, through set: [Int]) {
+        guard !set.isEmpty, let channel = light.profile.colorChoices else { return }
+        let now = Int((value(light.id, channel.key) * 255).rounded())
+        setKinta(light, set[((set.firstIndex(of: now) ?? -1) + 1) % set.count])
+    }
+
     /// Moves lights with fixed colors on to the next one, for the wait between notes.
-    public mutating func nextColor(on lights: Set<UUID>? = nil) {
+    public mutating func nextColor(on lights: Set<UUID>? = nil, colors sets: [UUID: [Int]] = [:]) {
         for f in show.fixtures where lights?.contains(f.id) != false && !f.profile.hasColor && value(f.id, Attribute.dimmer.rawValue) > 0 {
+            if let set = sets[f.id] { step(f, through: set); continue }
             guard let channel = f.profile.colorChoices else { continue }
             let colors = (channel.options ?? []).filter { $0.rgb?.count == 3 }.sorted { rank($0) < rank($1) }
             guard colors.count > 1 else { continue }

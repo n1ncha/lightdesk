@@ -133,7 +133,8 @@ extension AppModel {
     private func useShow(for id: UUID, idea: Int) {
         guard let i = show.songs.firstIndex(where: { $0.id == id }), let analysis = show.songs[i].analysis else { return }
         let song = show.songs[i]
-        let made = ShowMaker.make(analysis, title: song.title, bpm: song.bpm ?? bpm, show: show, idea: idea)
+        var random = SystemRandomNumberGenerator()
+        let made = ShowMaker.make(analysis, title: song.title, bpm: song.bpm ?? bpm, show: show, idea: idea, random: &random)
         let old = Set(song.madeSceneIDs ?? [])
         edit { state in
             state.show.scenes.removeAll { old.contains($0.id) }

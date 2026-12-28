@@ -369,6 +369,7 @@ private struct LookSheet: View {
                         Text("High notes turn the Kinta one way, and low notes turn it back. It keeps gliding in between.").font(.footnote).foregroundStyle(.secondary)
                     }
                     if model.canFollowTune || look.followsTune { Toggle("Notes change the Kinta's color", isOn: $look.followsTune) }
+                    if look.followsTune { kintaColors }
                     if !isNew {
                         Button("Delete look", role: .destructive) { model.deleteLook(look.id); dismiss() }
                             .buttonStyle(.bordered)
@@ -394,6 +395,39 @@ private struct LookSheet: View {
         }
         .onAppear { model.tryLook(look) }
         .onChange(of: look) { model.tryLook(look) }
+    }
+
+    /// Which of the Kinta's colors the notes go through.
+    private var kintaColors: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Kinta colors").font(.headline)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                ForEach(KintaColor.all) { color in
+                    let isOn = look.kintaColors?.contains(color.id) == true
+                    Button { toggle(color.id) } label: {
+                        HStack(spacing: 0) {
+                            ForEach(0..<color.parts.count, id: \.self) { i in
+                                Color(red: color.parts[i][0], green: color.parts[i][1], blue: color.parts[i][2])
+                            }
+                        }
+                        .frame(height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .opacity(isOn ? 1 : 0.35)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOn ? Color.orange : Color.clear, lineWidth: 4))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isOn ? "\(color.name), on" : "\(color.name), off")
+                }
+            }
+            Text("Tap the colors to use, in the order you want them. With none, the app picks from the usual ones.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func toggle(_ color: Int) {
+        var new = look.kintaColors ?? []
+        if let i = new.firstIndex(of: color) { new.remove(at: i) } else { new.append(color) }
+        look.setKintaColors(new.isEmpty ? nil : new)
     }
 
     private var colors: some View {

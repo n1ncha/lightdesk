@@ -182,11 +182,20 @@ public struct ControlState: Sendable {
     public mutating func play(_ section: SongSection) {
         let scene = show.scenes.first { $0.id == section.sceneID }
         if let scene { recall(scene) }
+        if section.followsTune == true, let first = section.kintaColors?.first {
+            for f in show.fixtures where value(f.id, Attribute.dimmer.rawValue) > 0 || scene?.look[f.id]?[Attribute.dimmer.rawValue] ?? 0 > 0 { setKinta(f, first) }
+        }
         guard let trick = section.trick else { return }
         // The new trick takes over from the last section's, but adds to its own scene's.
         if scene == nil { effects = [] }
         let able = show.fixtures.filter { trick.works(with: $0.profile) }.map(\.id)
         if !able.isEmpty { apply(Effect(kind: trick, fixtureIDs: able, cyclesPerBeat: 0.25)) }
+    }
+
+    /// Puts a Mini Kinta on one of its colors. Other lights are left alone.
+    mutating func setKinta(_ light: Fixture, _ color: Int) {
+        guard light.profile.id == FixtureProfile.miniKinta.id, let channel = light.profile.colorChoices else { return }
+        set([light.id], channel.key, to: Double(color) / 255)
     }
 
     /// Gives a light the look of its block, or turns it off if it has none.
@@ -198,6 +207,7 @@ public struct ControlState: Sendable {
         set([id], Attribute.dimmer.rawValue, to: look?.level ?? 0)
         guard let look else { return }
         setColor([id], r: look.red, g: look.green, b: look.blue)
+        if look.followsTune, let first = look.kintaColors?.first, let light = fixture(id) { setKinta(light, first) }
         if look.turnsWithNotes, profile.canTurn, let spin = profile.spinChannel {
             // A new block carries on from where the light was pointing.
             set([id], spin.key, to: FixtureProfile.places.contains(place) ? place : FixtureProfile.middlePlace)
