@@ -117,6 +117,8 @@ final class AppModel {
     @ObservationIgnored var isWrapDue = false
     /// What the grid last put on each light, or nil if something else may have changed them.
     @ObservationIgnored var wornLooks: [UUID: BlockLook]?
+    /// Song time of the last color change made for the tune.
+    @ObservationIgnored private var lastColorTime = 0.0
     @ObservationIgnored private var microphoneStarted = 0.0
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -542,6 +544,18 @@ final class AppModel {
             edit { state in
                 state.show(note: note.pitch, on: singers)
                 state.turn(isHigh: isHigh, on: turners)
+            }
+            lastColorTime = time
+        }
+        if hasSingers, song.analysis != nil {
+            // Never still: glide between notes, and change color if the next one is a while away.
+            if abs(time - lastColorTime) > 10 { lastColorTime = time }
+            let wait = min(2.5, max(1.2, 240 / (song.bpm ?? 120)))
+            let isWaiting = time - lastColorTime >= wait && song.analysis?.note(after: time, upTo: time + ShowMaker.shortestChange) == nil
+            if isWaiting { lastColorTime = time }
+            edit { state in
+                state.glide(on: turners)
+                if isWaiting { state.nextColor(on: singers) }
             }
         }
         lastNoteCheck = lastNoteCheck > time + 0.5 ? time + 0.03 : max(lastNoteCheck, time + 0.03)

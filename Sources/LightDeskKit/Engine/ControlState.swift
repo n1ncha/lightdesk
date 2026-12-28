@@ -9,6 +9,9 @@ public struct ControlState: Sendable {
     public private(set) var live: Look = [:]
     private var fades: [UUID: [String: Fade]] = [:]
     public private(set) var effects: [Effect] = []
+    /// Lights gliding between notes: which way, and for how much longer unless `glide` is called again.
+    struct Glide: Sendable { var isUp: Bool, left: Double }
+    var glides: [UUID: Glide] = [:]
     public var master = 1.0
     public var blackout = false
     /// Raw channel overrides: universe -> channel (from 1) -> value.
@@ -243,6 +246,27 @@ public struct ControlState: Sendable {
                 fades[id]?[key] = t >= 1 ? nil : fade
             }
             if fades[id]?.isEmpty == true { fades[id] = nil }
+        }
+        for (id, var glide) in glides {
+            glide.left -= dt
+            glides[id] = glide.left > 0 ? glide : nil
+            let places = FixtureProfile.places
+            guard glide.left > 0, let key = fixture(id)?.profile.spinChannel?.key, fades[id]?[key] == nil,
+                  let now = live[id]?[key], places.contains(now) else { continue }
+            let step = (places.upperBound - places.lowerBound) * dt / Self.glideSeconds
+            let next = now + (glide.isUp ? step : -step)
+            if !places.contains(next) { glides[id]?.isUp.toggle() }
+            live[id]?[key] = min(places.upperBound, max(places.lowerBound, next))
+        }
+    }
+
+    /// How long a glide takes from one end to the other.
+    static let glideSeconds = 4.0
+
+    /// Keeps lights that turn with the notes moving in between. They stop by themselves soon after the last call.
+    public mutating func glide(on lights: Set<UUID>? = nil) {
+        for f in show.fixtures where lights?.contains(f.id) != false && f.profile.canTurn {
+            glides[f.id] = Glide(isUp: glides[f.id]?.isUp ?? true, left: 0.4)
         }
     }
 

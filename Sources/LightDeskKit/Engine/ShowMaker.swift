@@ -128,6 +128,17 @@ extension ControlState {
         }
     }
 
+    /// Moves lights with fixed colors on to the next one, for the wait between notes.
+    public mutating func nextColor(on lights: Set<UUID>? = nil) {
+        for f in show.fixtures where lights?.contains(f.id) != false && !f.profile.hasColor && value(f.id, Attribute.dimmer.rawValue) > 0 {
+            guard let channel = f.profile.colorChoices else { continue }
+            let colors = (channel.options ?? []).filter { $0.rgb?.count == 3 }.sorted { rank($0) < rank($1) }
+            guard colors.count > 1 else { continue }
+            let now = channel.option(for: value(f.id, channel.key)).flatMap { colors.firstIndex(of: $0) } ?? -1
+            set([f.id], channel.key, to: colors[(now + 1) % colors.count].value)
+        }
+    }
+
     /// Turns lights one way for a high note and the other way for a low one. Each step covers part of the
     /// way that's left, so there's always room for another. Lights that are stopped or spinning are left alone.
     public mutating func turn(isHigh: Bool, on lights: Set<UUID>? = nil) {
@@ -135,6 +146,7 @@ extension ControlState {
             guard let channel = f.profile.spinChannel else { continue }
             let now = value(f.id, channel.key), places = FixtureProfile.places
             guard places.contains(now) else { continue }
+            glides[f.id]?.isUp = isHigh
             let end = isHigh ? places.upperBound : places.lowerBound
             set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * 0.55)))
         }

@@ -643,6 +643,30 @@ final class CoreTests: XCTestCase {
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
     }
 
+    func testKintaKeepsMovingBetweenNotes() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta)
+        var d = desk(k)
+        func place() -> Int { Int(d.render()[0]![2]) }
+        func run(_ seconds: Double, glide: Bool = true) -> [Int] {
+            (0..<Int(seconds * 40)).map { i in if glide && i % 3 == 0 { d.glide() }; d.advance(by: 0.025); return place() }
+        }
+        let notes = BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes)
+        d.wear(notes, on: k.id); _ = run(0.1)
+        d.turn(isHigh: false); let low = place(); let after = run(0.5); XCTAssertLessThan(after.last!, low, "carries on the way the note sent it")
+        let long = run(20); XCTAssertTrue(long.allSatisfy { (1...127).contains($0) }, "never starts spinning")
+        XCTAssertLessThan(long.min()!, 4); XCTAssertGreaterThan(long.max()!, 124)
+        XCTAssertLessThan(zip(long, long.dropFirst()).map { abs($1 - $0) }.max()!, 3, "smooth")
+        for i in 0..<(long.count - 12) { XCTAssertGreaterThan(Set(long[i..<(i + 12)]).count, 1, "never still") }
+        d.wear(notes, on: k.id); XCTAssertLessThan(abs(place() - long.last!), 2)
+        _ = run(0.5, glide: false); let rest = place(); _ = run(2, glide: false); XCTAssertEqual(place(), rest, "stops when the song does")
+        for (spin, value) in [("Stop", 0), ("Fast", 255)] {
+            d.wear(BlockLook(name: "s", red: 1, green: 0, blue: 0, spin: spin), on: k.id); XCTAssertEqual(Set(run(1)), [value], "left alone")
+        }
+        d.wear(notes, on: k.id)
+        var seen: [UInt8] = []; for _ in 0..<7 { d.nextColor(); seen.append(d.render()[0]![0]) }; XCTAssertEqual(Set(seen).count, 7, "goes through every color")
+        d.wear(nil, on: k.id); let dark = d.render()[0]!; d.nextColor(); _ = run(1); XCTAssertEqual(d.render()[0]!, dark, "a dark Kinta stays dark and still")
+    }
+
     func testPartsBecomeBlocks() throws {
         let k = Fixture(name: "Kinta", profile: .miniKinta)
         let l = Fixture(name: "l", profile: .ukingPar, address: 17), r = Fixture(name: "r", profile: .ukingPar, address: 33)

@@ -366,7 +366,7 @@ private struct LookSheet: View {
                     }
                     .pickerStyle(.segmented)
                     if look.turnsWithNotes {
-                        Text("High notes turn the Kinta one way, and low notes turn it back.").font(.footnote).foregroundStyle(.secondary)
+                        Text("High notes turn the Kinta one way, and low notes turn it back. It keeps gliding in between.").font(.footnote).foregroundStyle(.secondary)
                     }
                     if model.canFollowTune || look.followsTune { Toggle("Notes change the Kinta's color", isOn: $look.followsTune) }
                     if !isNew {
