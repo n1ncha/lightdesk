@@ -18,7 +18,8 @@ public final class DeskEngine: @unchecked Sendable {
     }
 
     static let frameRate = 40.0
-    static let keepAlive = 0.8
+    /// How many dark frames an unused universe gets, in case Wi-Fi drops some.
+    static let lastFrames = 4
 
     private let lock = NSLock()
     private var state: ControlState
@@ -37,11 +38,9 @@ public final class DeskEngine: @unchecked Sendable {
     private var countStart = 0.0
 
     private struct Sent {
-        var frame: [UInt8] = []
-        var targets: [String] = []
-        var time = 0.0
-        var repeats = 0
         var sequence: UInt8 = 0
+        /// Dark frames still to go, once the universe is no longer used.
+        var framesLeft = DeskEngine.lastFrames
     }
 
     public init(state: ControlState, localPort: UInt16 = ArtNet.port, remotePort: UInt16 = ArtNet.port) {
@@ -144,12 +143,14 @@ public final class DeskEngine: @unchecked Sendable {
         if socket == nil { openSocket() }
         var failures: [String: SocketError] = [:]
         for (universe, frame) in rendered {
-            sendIfNeeded(universe, frame, targets, time, &failures)
+            send(universe, frame, targets, &failures)
+            sent[universe]?.framesLeft = Self.lastFrames
         }
         // A universe that is no longer used goes dark; nodes would otherwise hold its last look.
         for universe in Array(sent.keys) where rendered[universe] == nil {
-            sendIfNeeded(universe, [UInt8](repeating: 0, count: 512), targets, time, &failures)
-            if sent[universe]?.repeats == 0 { sent[universe] = nil }
+            send(universe, [UInt8](repeating: 0, count: 512), targets, &failures)
+            sent[universe]?.framesLeft -= 1
+            if let left = sent[universe]?.framesLeft, left <= 0 { sent[universe] = nil }
         }
 
         lock.lock()
@@ -167,19 +168,11 @@ public final class DeskEngine: @unchecked Sendable {
 
     private var attempted: Set<String> = []
 
-    /// Sends on every change, repeats the last frame three times in case Wi-Fi drops one,
-    /// then refreshes a still picture every 0.8 s as the Art-Net spec asks.
-    private func sendIfNeeded(_ universe: Int, _ frame: [UInt8], _ targets: [String], _ time: Double,
-                              _ failures: inout [String: SocketError]) {
+    /// Sends every frame, even when nothing changed, like a hardware controller does. Art-Net allows
+    /// long gaps for a still picture, but some boxes only pass on DMX when a packet arrives, and
+    /// then a light's own strobe can stop and start.
+    private func send(_ universe: Int, _ frame: [UInt8], _ targets: [String], _ failures: inout [String: SocketError]) {
         var s = sent[universe] ?? Sent()
-        if s.frame != frame || s.targets != targets {
-            s.frame = frame; s.targets = targets; s.repeats = 3
-        } else if s.repeats > 0 {
-            s.repeats -= 1
-        } else if time - s.time < Self.keepAlive {
-            return
-        }
-        s.time = time
         s.sequence = s.sequence == 255 ? 1 : s.sequence + 1
         sent[universe] = s
         let packet = ArtNet.dmx(universe: universe, sequence: s.sequence, data: frame)

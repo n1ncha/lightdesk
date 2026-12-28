@@ -785,8 +785,11 @@ final class CoreTests: XCTestCase {
         let first = latest(after: 0.4)
         XCTAssertEqual(first.last?[14], 3)
         XCTAssertEqual(first.last?[18 + 4], 255)
-        let idle = latest(after: 2).count
-        XCTAssertTrue((1...4).contains(idle), "a still picture is only refreshed, got \(idle)")
+        let idle = latest(after: 2)
+        XCTAssertTrue((70...84).contains(idle.count), "a still picture is sent all the time, got \(idle.count)")
+        XCTAssertTrue(idle.allSatisfy { $0[18 + 4] == 255 })
+        let numbers = idle.map { Int($0[12]) }
+        XCTAssertTrue(zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 % 255 + 1 }, "in order, none skipped")
         engine.edit { $0.removeFixtures([f.id]) }
         let gone = latest(after: 0.4)
         XCTAssertEqual(gone.last?[18 + 4], 0, "removed fixture goes dark")

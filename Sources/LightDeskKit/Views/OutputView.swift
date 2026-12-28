@@ -40,7 +40,7 @@ struct OutputView: View {
                 } header: {
                     Text("Sending to")
                 } footer: {
-                    Text("\(model.status.packetsPerSecond) packets per second. A still picture needs only one or two. Art-Net gives no confirmation, so check the lights themselves.")
+                    Text("\(model.status.packetsPerSecond) packets per second. About 40 is normal. Art-Net gives no confirmation, so check the lights themselves.")
                 }
 
                 Section {
