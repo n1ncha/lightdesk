@@ -632,6 +632,7 @@ final class CoreTests: XCTestCase {
             for _ in 0..<40 { d.turn(isHigh: start); XCTAssertTrue((1...127).contains(place()), "never starts spinning") }
             let old = place(); d.turn(isHigh: !start); XCTAssertGreaterThan(abs(place() - old), 30, "then back the other way")
         }
+        for i in 0..<20 { let old = place(); d.turn(isHigh: i % 2 == 0); if i > 9 { XCTAssertGreaterThan(abs(place() - old), 44, "wide swings when notes go back and forth") } }
         let here = place(); d.wear(notes, on: k.id); XCTAssertEqual(place(), here, "a new block doesn't jump")
         XCTAssertEqual(Array(d.render()[0]![16..<23]), par)
         d.turn(isHigh: true, on: []); XCTAssertEqual(place(), here)

@@ -136,7 +136,7 @@ extension ControlState {
             let now = value(f.id, channel.key), places = FixtureProfile.places
             guard places.contains(now) else { continue }
             let end = isHigh ? places.upperBound : places.lowerBound
-            set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * 0.35)))
+            set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * 0.55)))
         }
     }
 
