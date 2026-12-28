@@ -1,0 +1,773 @@
+import XCTest
+@testable import LightDeskCore
+
+final class CoreTests: XCTestCase {
+    let rgbw = FixtureProfile.builtIns[2], dimmer = FixtureProfile.builtIns[0], drgb = FixtureProfile.builtIns[5]
+    let head = FixtureProfile.builtIns[9]
+
+    func desk(_ fixtures: Fixture...) -> ControlState {
+        var show = Show(); show.fixtures = fixtures
+        return ControlState(show: show)
+    }
+
+    // MARK: Art-Net
+
+    func testDmxPacketBytes() {
+        let p = ArtNet.dmx(universe: 0x1234, sequence: 7, data: [1, 2, 3])
+        XCTAssertEqual(p, [0x41, 0x72, 0x74, 0x2D, 0x4E, 0x65, 0x74, 0, 0, 0x50, 0, 14, 7, 0, 0x34, 0x12, 0, 4, 1, 2, 3, 0])
+        XCTAssertEqual(ArtNet.dmx(universe: 0, sequence: 1, data: [UInt8](repeating: 9, count: 512)).count, 530)
+    }
+
+    func testPollReply() {
+        var p = [UInt8](repeating: 0, count: 239)
+        p.replaceSubrange(0..<10, with: Array("Art-Net".utf8) + [0, 0, 0x21])
+        p[18] = 1; p[19] = 2
+        p.replaceSubrange(26..<30, with: Array("Node".utf8))
+        p[174] = 0x80; p[175] = 0x40; p[190] = 3; p[191] = 4
+        let node = ArtNet.parsePollReply(p, sender: "10.0.0.9")
+        XCTAssertEqual(node?.name, "Node")
+        XCTAssertEqual(node?.universes, [0x123])
+        XCTAssertNil(ArtNet.parsePollReply(ArtNet.poll(), sender: "x"))
+        XCTAssertNil(ArtNet.parsePollReply(Array(p.prefix(100)), sender: "x"))
+    }
+
+    func testSubnetHosts() {
+        let hosts = LocalNetwork.hosts(address: 0xC0A8_0105, mask: 0xFFFF_FF00)
+        XCTAssertEqual(hosts.count, 253)
+        XCTAssertEqual(hosts.first, "192.168.1.1")
+        XCTAssertFalse(hosts.contains("192.168.1.5"))
+        XCTAssertEqual(LocalNetwork.hosts(address: 0x0200_0005, mask: 0xFF00_0000).count, 253)
+        XCTAssertEqual(LocalNetwork.hosts(address: 1, mask: 0xFFFF_FFFF), [])
+    }
+
+    // MARK: Rendering
+
+    func testVirtualDimmerMasterAndBlackout() {
+        let f = Fixture(name: "a", profile: rgbw, universe: 2, address: 10)
+        var d = desk(f)
+        XCTAssertEqual(d.render()[2]?[9], 0)
+        d.set([f.id], "dimmer", to: 1)
+        d.setColor([f.id], r: 1, g: 0.5, b: 0)
+        XCTAssertEqual(Array(d.render()[2]![9..<13]), [255, 128, 0, 0])
+        d.master = 0.5
+        XCTAssertEqual(d.render()[2]?[9], 128)
+        d.blackout = true
+        XCTAssertEqual(d.render()[2], [UInt8](repeating: 0, count: 512))
+    }
+
+    func testRealDimmerLeavesColorAlone() {
+        let f = Fixture(name: "a", profile: drgb)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 0.5)
+        XCTAssertEqual(Array(d.render()[0]!.prefix(4)), [128, 255, 255, 255])
+    }
+
+    func testSixteenBitPosition() {
+        let f = Fixture(name: "h", profile: head)
+        var d = desk(f)
+        d.set([f.id], "pan", to: 1000.0 / 65535)
+        XCTAssertEqual(Array(d.render()[0]!.prefix(2)), [3, 232])
+        d.blackout = true
+        XCTAssertEqual(d.render()[0]?[2], 128, "blackout must not move heads")
+    }
+
+    func testOverrides() {
+        let f = Fixture(name: "h", profile: head)
+        var d = desk(f)
+        d.setOverride(universe: 0, channel: 1, value: 77)    // pan
+        d.setOverride(universe: 0, channel: 6, value: 200)   // dimmer
+        d.setOverride(universe: 0, channel: 100, value: 50)  // unpatched
+        d.setOverride(universe: 5, channel: 512, value: 9)
+        d.setOverride(universe: 5, channel: 513, value: 9)
+        d.master = 0.5
+        var u = d.render()
+        XCTAssertEqual([u[0]![0], u[0]![5], u[0]![99], u[5]![511]], [77, 100, 50, 9])
+        d.blackout = true
+        u = d.render()
+        XCTAssertEqual([u[0]![0], u[0]![5], u[0]![99]], [77, 0, 0])
+        d.clearOverrides()
+        XCTAssertNil(d.render()[5])
+    }
+
+    func testFixturePastEndOfUniverseIsSafe() {
+        var d = desk(Fixture(name: "a", profile: rgbw, address: 511))
+        d.set(d.show.fixtures.map(\.id), "dimmer", to: 1)
+        XCTAssertEqual(d.render()[0]?.count, 512)
+    }
+
+    // MARK: Scenes
+
+    func testSceneFade() {
+        let f = Fixture(name: "a", profile: dimmer)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 1)
+        let full = d.capture(name: "full", fadeSeconds: 2, fixtureIDs: [f.id])
+        d.set([f.id], "dimmer", to: 0)
+        d.recall(full)
+        d.advance(by: 1)
+        XCTAssertEqual(d.value(f.id, "dimmer"), 0.5, accuracy: 1e-9)
+        d.advance(by: 5)
+        XCTAssertEqual(d.value(f.id, "dimmer"), 1)
+        XCTAssertFalse(d.isFading)
+    }
+
+    func testTouchingAFaderCancelsItsFade() {
+        let f = Fixture(name: "a", profile: dimmer)
+        var d = desk(f)
+        d.recall(LightScene(name: "s", fadeSeconds: 2, look: [f.id: ["dimmer": 1]]))
+        d.set([f.id], "dimmer", to: 0.2)
+        d.advance(by: 1)
+        XCTAssertEqual(d.value(f.id, "dimmer"), 0.2)
+    }
+
+    func testDarkFixturePresetsColorAndDyingFixtureKeepsIt() {
+        let f = Fixture(name: "a", profile: rgbw)
+        var d = desk(f)
+        d.recall(LightScene(name: "red", fadeSeconds: 2, look: [f.id: ["dimmer": 1, "red": 1, "green": 0, "blue": 0]]))
+        XCTAssertEqual(d.value(f.id, "green"), 0)
+        d.advance(by: 3)
+        d.recall(LightScene(name: "out", fadeSeconds: 2, look: [f.id: ["dimmer": 0, "red": 0, "green": 0, "blue": 1]]))
+        d.advance(by: 1)
+        XCTAssertEqual(Array(d.render()[0]!.prefix(3)), [128, 0, 0])
+    }
+
+    func testPartialSceneLeavesOthersAlone() {
+        let a = Fixture(name: "a", profile: dimmer), b = Fixture(name: "b", profile: dimmer, address: 2)
+        var d = desk(a, b)
+        d.set([a.id, b.id], "dimmer", to: 0.4)
+        d.apply(Effect(kind: .pulse, fixtureIDs: [a.id, b.id]))
+        d.recall(LightScene(name: "s", fadeSeconds: 0, look: [a.id: ["dimmer": 1]]))
+        XCTAssertEqual(d.value(b.id, "dimmer"), 0.4)
+        XCTAssertEqual(d.effects.map(\.fixtureIDs), [[b.id]])
+    }
+
+    func testStepWraps() {
+        var d = desk()
+        d.show.scenes = ["1", "2", "3"].map { LightScene(name: $0, fadeSeconds: 0, look: [:]) }
+        var seen: [String] = []
+        for move in [1, 1, 1, 1, -1] {
+            d.step(by: move)
+            seen.append(d.show.scenes.first { $0.id == d.activeSceneID }!.name)
+        }
+        XCTAssertEqual(seen, ["1", "2", "3", "1", "3"])
+    }
+
+    // MARK: Beat and backup
+
+    func testStartOnBeatRestartsEffects() {
+        let a = Fixture(name: "a", profile: dimmer), b = Fixture(name: "b", profile: dimmer, address: 2)
+        var d = desk(a, b)
+        d.set([a.id, b.id], "dimmer", to: 1)
+        d.apply(Effect(kind: .chase, fixtureIDs: [a.id, b.id], cyclesPerBeat: 0.5))
+        d.advance(by: 0.7)   // 1.4 beats at 120 BPM: the second light
+        XCTAssertEqual(Array(d.render()[0]!.prefix(2)), [0, 255])
+        d.startOnBeat()
+        XCTAssertEqual(Array(d.render()[0]!.prefix(2)), [255, 0])
+        d.advance(by: 0.49); XCTAssertEqual(d.render()[0]?[0], 255)
+        d.advance(by: 0.02); XCTAssertEqual(d.render()[0]?[0], 0, "changes on the next beat")
+    }
+
+    func testBackupRestoresEverything() throws {
+        let k = Fixture(name: "k", profile: .miniKinta), u = Fixture(name: "u", profile: .ukingPar, address: 17)
+        var d = desk(k, u)
+        d.set([k.id, u.id], "dimmer", to: 1)
+        d.apply(Effect(kind: .rainbow, fixtureIDs: [u.id]))
+        d.show.scenes = [d.capture(name: "Finale", fadeSeconds: 0.5, fixtureIDs: [k.id, u.id])]
+        d.show.groups = [FixtureGroup(name: "g", fixtureIDs: [u.id])]
+        d.show.outputs = [OutputTarget(name: "n", host: "10.0.0.2")]
+        d.show.bpm = 97
+        let restored = try Show(backup: d.show.backupData())
+        XCTAssertEqual(restored, d.show)
+
+        var other = desk(Fixture(name: "old", profile: dimmer))
+        other.blackout = true
+        other.setOverride(universe: 0, channel: 9, value: 5)
+        other.replaceShow(restored)
+        XCTAssertEqual(other.show, d.show)
+        XCTAssertTrue(other.blackout && other.overrides.isEmpty && other.effects.isEmpty)
+        other.blackout = false
+        other.step(by: 1); other.advance(by: 1)
+        XCTAssertEqual(other.render()[0]?[16], 255)
+    }
+
+    func testBadBackupsAreRefused() throws {
+        XCTAssertThrowsError(try Show(backup: Data("{}".utf8)))
+        XCTAssertThrowsError(try Show(backup: Data("not json".utf8)))
+        var show = Show(); show.fixtures = [Fixture(name: "a", profile: dimmer, universe: 99999)]
+        XCTAssertThrowsError(try Show(backup: show.backupData()))
+        show.fixtures[0].universe = 0; show.bpm = 1e300
+        XCTAssertThrowsError(try Show(backup: show.backupData()))
+    }
+
+    // MARK: Songs
+
+    func testFindsVideoInLinks() {
+        for link in ["https://www.youtube.com/watch?v=abc_DEF-123&t=10s", "youtu.be/abc_DEF-123?si=xyz", " abc_DEF-123\n",
+                     "https://m.youtube.com/watch?app=desktop&v=abc_DEF-123", "https://youtube.com/shorts/abc_DEF-123",
+                     "https://music.youtube.com/watch?v=abc_DEF-123&list=PL1", "https://www.youtube.com/live/abc_DEF-123?si=1"] {
+            XCTAssertEqual(Song.videoID(from: link), "abc_DEF-123", link)
+        }
+        for bad in ["", "hello", "https://example.com/watch?v=abc_DEF-123", "https://notyoutube.com/watch?v=abc_DEF-123",
+                    "https://youtu.be/\"+alert(1)", "https://www.youtube.com/playlist?list=PL1", "éééééé"] {
+            XCTAssertNil(Song.videoID(from: bad), bad)
+        }
+    }
+
+    func testSectionsStayInOrder() {
+        var song = Song(title: "s", videoID: "abc_DEF-123", sections: [SongSection(name: "b", start: 10), SongSection(name: "a", start: 0)])
+        song.add(SongSection(name: "c", start: 5))
+        XCTAssertEqual(song.sections.map(\.name), ["a", "c", "b"])
+        XCTAssertEqual(song.section(at: 4.99)?.name, "a")
+        XCTAssertEqual(song.section(at: 5)?.name, "c")
+        XCTAssertNil(song.section(at: -1))
+        song.change(song.sections[1].id) { $0.start = 20 }
+        XCTAssertEqual(song.section(at: 99)?.name, "c")
+        song.change(song.sections[0].id) { $0.start = -3 }
+        XCTAssertEqual(song.sections[0].start, 0)
+    }
+
+    func testSectionPlaysSceneAndTrick() {
+        let k = Fixture(name: "k", profile: .miniKinta), u = Fixture(name: "u", profile: .ukingPar, address: 17)
+        var d = desk(k, u)
+        d.set([k.id, u.id], "dimmer", to: 1)
+        d.apply(Effect(kind: .pulse, fixtureIDs: [u.id]))
+        let scene = d.capture(name: "A", fadeSeconds: 0, fixtureIDs: [k.id, u.id])
+        d.show.scenes = [scene]
+        d.reset([k.id, u.id])
+        d.play(SongSection(name: "1", start: 0, sceneID: scene.id, trick: .rainbow))
+        XCTAssertEqual(d.value(u.id, "dimmer"), 1)
+        XCTAssertEqual(d.effects.map(\.kind), [.pulse, .rainbow])
+        XCTAssertEqual(d.effects.last?.fixtureIDs, [u.id], "the Kinta can't do Rainbow")
+        d.play(SongSection(name: "2", start: 1, trick: .chase))
+        XCTAssertEqual(d.effects.map(\.kind), [.chase])
+        d.play(SongSection(name: "3", start: 2)); XCTAssertEqual(d.effects.map(\.kind), [.chase])
+        d.play(SongSection(name: "4", start: 3, sceneID: UUID())); XCTAssertEqual(d.value(u.id, "dimmer"), 1)
+    }
+
+    func testClockIsSmoothWithUnevenLateReports() {
+        var clock = SongClock(), last = 0.0
+        clock.report(time: 0, isPlaying: true, at: 100)
+        for i in 1...300 {
+            let real = Double(i) * 0.1
+            // The video's own time only moves four times a second.
+            clock.report(time: (real * 4).rounded(.down) / 4, isPlaying: true, at: 100 + real + Double(i * 7 % 5) * 0.004)
+            let here = clock.position(at: 100 + real + 0.02)
+            XCTAssertGreaterThanOrEqual(here, last - 0.03)
+            if i > 30 { XCTAssertEqual(here, real, accuracy: 0.15) }
+            last = here
+        }
+        clock.report(time: 90, isPlaying: true, at: 131)
+        XCTAssertEqual(clock.position(at: 131.1), 90.1, accuracy: 0.001, "a jump is followed at once")
+        XCTAssertEqual(clock.position(at: 130.8), 89.8, accuracy: 0.001, "a moment ago")
+        XCTAssertEqual(clock.position(at: 160), 90.6, accuracy: 0.001, "stops when the video is stuck")
+        clock.report(time: 95, isPlaying: false, at: 170)
+        XCTAssertEqual(clock.position(at: 200), 95)
+    }
+
+    func testSongLearnsExactSpeed() throws {
+        var song = Song(title: "s", videoID: "abc_DEF-123")
+        XCTAssertNil(song.beats(at: 1))
+        for i in 0..<400 {   // Heard with small errors, at a real speed of 123.4 BPM
+            song.learn(bpm: 123.4 + Double(i % 7 - 3) * 0.1, beatAt: 2 + Double(i) * 60 / 123.4 + Double(i % 5 - 2) * 0.01)
+        }
+        XCTAssertEqual(try XCTUnwrap(song.bpm), 123.4, accuracy: 0.05)
+        let beats = try XCTUnwrap(song.beats(at: 2 + 380 * 60 / 123.4))
+        XCTAssertEqual(beats, 380, accuracy: 0.15)
+        var d = desk(); d.setTempo(bpm: song.bpm!, beats: beats)
+        XCTAssertEqual(d.beats, beats); XCTAssertEqual(d.show.bpm, song.bpm)
+        d.setTempo(bpm: .nan, beats: 3); XCTAssertEqual(d.beats, beats)
+    }
+
+    func testOldFilesWithoutSongsStillOpen() throws {
+        var show = Show(); show.bpm = 99
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: show.backupData()) as? [String: Any])
+        fields["songs"] = nil
+        let old = try JSONSerialization.data(withJSONObject: fields)
+        XCTAssertEqual(try Show(backup: old), show)
+        show.songs = [Song(title: "s", videoID: "abc_DEF-123", sections: [SongSection(name: "a", start: 1, trick: .chase)])]
+        XCTAssertEqual(try Show(backup: show.backupData()), show)
+        show.songs[0].videoID = "\"+alert(1)+"
+        XCTAssertThrowsError(try Show(backup: show.backupData()))
+    }
+
+    func testMeasuresWholeFileExactly() throws {
+        var meter = BeatMeter(sampleRate: 16000)
+        meter.process([Float](repeating: 0, count: 16000) + drums(bpm: 123.4, seconds: 60))   // Starts after 1 s
+        let found = try XCTUnwrap(meter.result())
+        XCTAssertEqual(found.bpm, 123.4, accuracy: 0.05)
+        var song = Song(title: "s", audioFile: "a.mp3")
+        song.setMeasured(bpm: found.bpm, firstBeat: found.firstBeat)
+        let last = try XCTUnwrap(song.beats(at: 1 + 120 * 60 / 123.4))
+        XCTAssertEqual(last, last.rounded(), accuracy: 0.08, "still on the beat a minute later")
+        song.learn(bpm: 90, beatAt: 3); XCTAssertEqual(song.bpm, found.bpm)
+        song.setOne(at: 1 + 8 * 60 / 123.4 + 0.1, bpm: 1)   // A finger 0.1 s late
+        XCTAssertEqual(try XCTUnwrap(song.beatOne), 1 + 8 * 60 / 123.4, accuracy: 0.03)
+        song.scale(0.5); XCTAssertEqual(try XCTUnwrap(song.bpm), 61.7, accuracy: 0.03)
+        XCTAssertFalse(song.canScale(0.5))
+        song.setTapped(bpm: 100, at: 5); song.setOne(at: 5.2, bpm: 1); XCTAssertEqual(song.beatOne, 5.2)
+        XCTAssertNil(BeatMeter(sampleRate: 16000).result())
+
+        var changing = BeatMeter(sampleRate: 16000)
+        for bpm in [118.0, 120, 122, 119] { changing.process(drums(bpm: bpm, seconds: 15)) }
+        XCTAssertNil(changing.result(), "no single speed fits")
+    }
+
+    func testLibrarySongsAreCheckedInBackups() throws {
+        var show = Show()
+        XCTAssertEqual(LibraryItem(id: "5", storeID: "0"), LibraryItem(id: "5"))
+        XCTAssertNil(LibraryItem(id: "5", storeID: "").storeID)
+        for (id, ok) in [("18446744073709551615", true), ("x", false), ("", false), ("-1", false)] {
+            show.songs = [Song(title: "s", libraryItem: LibraryItem(id: id, storeID: "1440857781"))]
+            XCTAssertEqual((try? Show(backup: show.backupData())) == show, ok, id)
+        }
+        show.songs = [Song(title: "s", audioFile: "a.mp3", libraryItem: LibraryItem(id: "5"))]
+        XCTAssertThrowsError(try Show(backup: show.backupData()))
+        var song = Song(title: "s", libraryItem: LibraryItem(id: "5"), bpm: 101)
+        XCTAssertNil(song.beats(at: 3), "no beat until 1 is known")
+        song.setOne(at: 3, bpm: 60); XCTAssertEqual(song.bpm, 101); XCTAssertEqual(song.beats(at: 3), 0)
+    }
+
+    func testSongFilesAreCheckedInBackups() throws {
+        var show = Show()
+        for (video, file, ok) in [(nil, "A-1.mp3", true), (nil, "../x", false), (nil, "..", false), (nil, "a/b", false),
+                                  (nil, nil, false), ("abc_DEF-123", "a.mp3", false), ("abc_DEF-123", nil, true)] as [(String?, String?, Bool)] {
+            show.songs = [Song(title: "s", videoID: video, audioFile: file)]
+            XCTAssertEqual((try? Show(backup: show.backupData())) == show, ok, "\(video ?? "-") \(file ?? "-")")
+        }
+    }
+
+    /// Chords and a slow tune, with drums and bass in some parts.
+    private func band(_ form: [(level: Int, bars: Int)]) -> (sound: [Float], notes: [Double]) {
+        let rate = 12000.0
+        let total = Double(form.map(\.bars).reduce(0, +)) * 2
+        var out = [Float](repeating: 0, count: Int((total + 1) * rate)), notes: [Double] = []
+        let loud = drums(bpm: 120, seconds: total, rate: rate)
+        var bar = 0
+        for (level, bars) in form {
+            for b in bar..<(bar + bars) {
+                for (n, at) in [0.0, 0.5, 1.5].enumerated() {
+                    let start = Double(b) * 2 + at, hertz = [440.0, 660, 550, 880][(b + n) % 4]
+                    notes.append(start)
+                    for i in 0..<Int(0.48 * rate) {
+                        let t = Double(i) / rate, j = Int(start * rate) + i
+                        out[j] += Float((sin(2 * .pi * hertz * t) + 0.4 * sin(4 * .pi * hertz * t)) * 0.06 * min(1, t * 100))
+                    }
+                }
+                if level > 0 { for j in Int(Double(b) * 2 * rate)..<Int(Double(b + 1) * 2 * rate) { out[j] += loud[j] * (level == 2 ? 3 : 0.8) } }
+            }
+            bar += bars
+        }
+        return (out, notes)
+    }
+
+    func testHearsPartsAndTune() throws {
+        let song = band([(0, 6), (1, 8), (2, 8), (0, 6), (2, 8)])
+        var recorder = SongRecorder(sampleRate: 12000); recorder.add(song.sound)
+        let a = try XCTUnwrap(SongAnalysis(recorder, beat: (120, 0)))
+        XCTAssertEqual(a.parts.count, 5)
+        for (part, want) in zip(a.parts, [0.0, 12, 28, 44, 56]) { XCTAssertEqual(part.start, want, accuracy: 0.51) }
+        XCTAssertEqual(a.parts.first?.level, .quiet); XCTAssertEqual(a.parts.last?.level, .big)
+        XCTAssertEqual(a.end, 72, accuracy: 1)
+        let right = a.notes.filter { n in song.notes.contains { abs($0 - n.time) < 0.08 } }.count
+        XCTAssertGreaterThan(Double(right) / Double(a.notes.count), 0.7)
+        XCTAssertGreaterThan(a.notes.count, song.notes.count / 2)
+        for (x, y) in zip(a.notes, a.notes.dropFirst()) { XCTAssertGreaterThanOrEqual(y.time - x.time, ShowMaker.shortestChange - 0.001) }
+        let later = a.moved(by: 2)
+        XCTAssertEqual(later.parts[0].start, 0); XCTAssertEqual(later.parts[1].start, a.parts[1].start + 2)
+        var silent = SongRecorder(sampleRate: 48000); silent.add([Float](repeating: 0, count: 48000 * 30))
+        XCTAssertNil(SongAnalysis(silent, beat: nil))
+        XCTAssertNil(SongAnalysis(SongRecorder(sampleRate: 48000), beat: nil))
+    }
+
+    func testShowGivesBeatToParsAndTuneToKinta() throws {
+        let k = Fixture(name: "k", profile: .miniKinta)
+        let l = Fixture(name: "l", profile: .ukingPar, address: 17), r = Fixture(name: "r", profile: .ukingPar, address: 33)
+        var d = desk(k, l, r)
+        let levels: [SongAnalysis.Level] = [.quiet, .steady, .big, .steady, .big]
+        let a = SongAnalysis(parts: levels.enumerated().map { .init(start: Double($0.offset) * 10, level: $0.element) },
+                             notes: [.init(time: 12, pitch: 0), .init(time: 13, pitch: 1)], end: 50)
+        for idea in 0..<ShowMaker.ideaCount {
+            for bpm in [70.0, 120, 200] {
+                let made = ShowMaker.make(a, title: "Song", bpm: bpm, show: d.show, idea: idea)
+                XCTAssertEqual(made.sections.map(\.name), ["Intro", "Steady part", "Big part", "Steady part", "Finale", "End"])
+                XCTAssertEqual(Set(made.scenes.map(\.name)).count, made.scenes.count)
+                for scene in made.scenes {
+                    for e in scene.effects {
+                        XCTAssertFalse(e.fixtureIDs.contains(k.id), "the pars keep the beat")
+                        let changes = e.cyclesPerBeat * bpm / 60 * (e.kind == .chase ? Double(e.fixtureIDs.count) : 1)
+                        XCTAssertLessThan(changes, 2.8, "never flashes quickly")
+                    }
+                }
+                d.show.scenes = made.scenes
+                d.play(made.sections[2]); d.setTempo(bpm: bpm, beats: 0.1)
+                XCTAssertGreaterThan(d.render()[0]![0], 0, "Kinta on"); XCTAssertEqual(d.render()[0]![1], 0, "no strobe")
+                XCTAssertGreaterThan(d.render()[0]![16], 0); XCTAssertEqual(d.render()[0]![32], 0, "pars take turns")
+                d.play(made.sections[5]); d.advance(by: 0.1); for _ in 0..<30 { d.advance(by: 0.1) }
+                XCTAssertEqual([0, 16, 32].map { d.render()[0]![$0] }, [0, 0, 0], "ends in the dark")
+            }
+        }
+        d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 0, "a dark Kinta stays dark")
+        d.set([k.id], "dimmer", to: 1)
+        d.show(note: 0); let low = d.render()[0]![0]; XCTAssertEqual(low, 43, "blue")
+        d.show(note: 0); XCTAssertNotEqual(d.render()[0]![0], low, "a repeated note still shows")
+        XCTAssertEqual(a.note(after: 11, upTo: 12)?.time, 12); XCTAssertNil(a.note(after: 12, upTo: 12.9))
+        XCTAssertTrue(ShowMaker.make(a, title: "", bpm: 120, show: Show(), idea: -1).scenes.allSatisfy { $0.look.isEmpty })
+    }
+
+    func testNewBeatKeepsEarlierChoices() throws {
+        var song = Song(title: "s", videoID: "abc_DEF-123")
+        song.setTapped(bpm: 60, at: 4.05)
+        song.takeBeat(bpm: 120.2, firstBeat: 0)
+        XCTAssertEqual(try XCTUnwrap(song.bpm), 60.1, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(song.beatOne), 4 * 60 / 60.1, accuracy: 0.001)
+    }
+
+    // MARK: Performing
+
+    func testRecordingOverALoop() {
+        var song = Song(title: "s", videoID: "abc_DEF-123"); song.setTapped(bpm: 120, at: 0)
+        let a = UUID(), b = UUID(), red = UUID(), blue = UUID()
+        var g = SongGrid(); g.paint(blue, on: a, from: 0, to: 30)
+        var r = LoopRecorder(ruler: GridRuler(song), from: 10, to: 14, snap: 0.5)
+        func spans(_ id: UUID) -> [[Double]] { g.blocks.filter { $0.fixtureID == a && $0.lookID == id }.map { [$0.start, $0.end] }.sorted { $0[0] < $1[0] } }
+        XCTAssertFalse(r.play([a: .look(red)], at: 10.56, on: &g)); XCTAssertTrue(r.play([:], at: 11.05, on: &g))
+        XCTAssertEqual(spans(red), [[10.5, 11]], "snaps to the beat"); XCTAssertEqual(spans(blue), [[0, 10.5], [11, 30]], "the rest stays")
+        _ = r.play([a: .off], at: 12, on: &g); _ = r.play([:], at: 12.5, on: &g); XCTAssertNil(g.looks(at: 12.2)[a], "off is played too")
+        _ = r.play([b: .look(red)], at: 13, on: &g); XCTAssertTrue(r.wrap(on: &g)); XCTAssertEqual(g.looks(at: 13.9)[b], red); XCTAssertNil(g.looks(at: 14.1)[b])
+        _ = r.play([:], at: 11, on: &g); XCTAssertEqual(g.looks(at: 10.1)[b], red, "a held pad goes around"); XCTAssertNil(g.looks(at: 11.2)[b])
+        _ = r.play([a: .look(red)], at: 13.95, on: &g); _ = r.play([:], at: 13.99, on: &g); XCTAssertEqual(g.looks(at: 10.1)[a], red, "early for beat 1")
+        XCTAssertEqual(g.looks(at: 14.5)[a], blue)
+        let before = g
+        _ = r.play([a: .look(red)], at: 9, on: &g); _ = r.play([:], at: 9.4, on: &g); XCTAssertEqual(g, before, "the count-in isn't recorded")
+        _ = r.play([a: .look(red)], at: 13.95, on: &g); _ = r.wrap(on: &g); _ = r.play([:], at: 10.3, on: &g); XCTAssertEqual(g.looks(at: 13.9)[a], before.looks(at: 13.9)[a])
+        var free = LoopRecorder(ruler: GridRuler(song), from: 0, to: 100, snap: nil)
+        _ = free.play([b: .look(blue)], at: 50.03, on: &g); _ = free.play([:], at: 50.05, on: &g); XCTAssertEqual(g.looks(at: 50.15)[b], blue); XCTAssertNil(g.looks(at: 50.2)[b])
+        var other = SongGrid(); other.paint(blue, on: b, from: 8, to: 12)
+        var mixed = g; mixed.copyStretch(from: 10, to: 14, of: other)
+        XCTAssertNil(mixed.looks(at: 11)[a]); XCTAssertEqual(mixed.looks(at: 11)[b], blue); XCTAssertNil(mixed.looks(at: 9)[b]); XCTAssertEqual(mixed.looks(at: 20)[a], blue)
+    }
+
+    // MARK: Speaker delay
+
+    private func clicksHeard(late: Double, loud: Float, noise: Float, music: Float, missing: Int = 0) -> SongRecorder {
+        let wave = SyncSound.measuringWave(), rate = 48000.0
+        let source = stride(from: 44, to: wave.count - 1, by: 2).map { Float(Int16(bitPattern: UInt16(wave[$0]) | UInt16(wave[$0 + 1]) << 8)) / 32768 }
+        let tune = drums(bpm: 113, seconds: 13, rate: rate)
+        var sound = [Float](repeating: 0, count: Int(rate * 12.8)), seed: UInt32 = 7
+        for i in sound.indices {
+            // The player began 0.4 s into the recording. Echoes follow each click.
+            for (after, part) in [(0.0, Float(1)), (0.011, 0.5), (0.037, 0.35), (0.09, 0.15)] {
+                let t = Double(i) / rate - 0.4 - late - after, n = Int(t * 22050)
+                if t >= (missing > 0 ? 3 : 0), n < source.count { sound[i] += source[n] * loud * part }
+            }
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            sound[i] += (Float(seed >> 8) / 8_388_608 - 1) * noise + tune[i] * music
+        }
+        var r = SongRecorder(sampleRate: rate); r.add(sound); return r
+    }
+
+    func testMeasuresSpeakerDelay() throws {
+        for late in [0.0, 0.03, 0.18, 0.47, 1.23, 2.1, 2.9] {
+            XCTAssertEqual(try XCTUnwrap(SyncSound.delay(in: clicksHeard(late: late, loud: 0.05, noise: 0.004, music: 0), soundStart: 0.4)), late, accuracy: 0.012)
+        }
+        XCTAssertEqual(try XCTUnwrap(SyncSound.delay(in: clicksHeard(late: 0.31, loud: 0.02, noise: 0.01, music: 0.03), soundStart: 0.4)), 0.31, accuracy: 0.015, "noisy room")
+        XCTAssertEqual(try XCTUnwrap(SyncSound.delay(in: clicksHeard(late: 0.31, loud: 0.05, noise: 0.004, music: 0, missing: 1), soundStart: 0.4)), 0.31, accuracy: 0.015, "a sleepy speaker misses the start")
+        XCTAssertNil(SyncSound.delay(in: clicksHeard(late: 0.3, loud: 0, noise: 0.01, music: 0), soundStart: 0.4), "only noise")
+        XCTAssertNil(SyncSound.delay(in: clicksHeard(late: 0.3, loud: 0, noise: 0.002, music: 0.3), soundStart: 0.4), "only music")
+        XCTAssertNil(SyncSound.delay(in: SongRecorder(sampleRate: 48000), soundStart: 0))
+    }
+
+    func testMovesAShowIntoTime() {
+        var song = Song(title: "s", videoID: "abc_DEF-123"); song.setTapped(bpm: 120, at: 4)
+        song.replaceSections([SongSection(name: "a", start: 0), SongSection(name: "b", start: 10)])
+        XCTAssertEqual(song.showError(delay: 0.5), 0, "nothing was heard yet")
+        song.analysis = SongAnalysis(parts: [.init(start: 0, level: .quiet), .init(start: 10, level: .big)], notes: [.init(time: 3, pitch: 0)], end: 20)
+        let id = UUID(), look = UUID()
+        var g = SongGrid(); g.paint(look, on: id, from: 0, to: 10); g.paint(look, on: id, from: 10, to: 12); song.grid = g
+        song.correctShow(delay: 0.5)
+        XCTAssertEqual(song.sections.map(\.start), [0, 9.5]); XCTAssertEqual(song.beatOne, 3.5); XCTAssertEqual(song.analysis?.notes[0].time, 2.5)
+        XCTAssertEqual(song.grid?.blocks.map { [$0.start, $0.end] }, [[0, 9.5], [9.5, 11.5]])
+        let once = song; song.correctShow(delay: 0.5); XCTAssertEqual(song, once, "only once")
+    }
+
+    // MARK: Grid
+
+    func testDrawingBlocks() {
+        let a = UUID(), b = UUID(), red = UUID(), blue = UUID()
+        var g = SongGrid()
+        g.paint(red, on: a, from: 0, to: 8); g.paint(blue, on: a, from: 2, to: 4)
+        XCTAssertEqual([1.0, 2, 3.9, 4, 7.9, 8].map { g.looks(at: $0)[a] }, [red, blue, blue, red, red, nil])
+        XCTAssertNil(g.looks(at: 1)[b], "other lights are off")
+        g.erase(a, from: 1, to: 5)
+        XCTAssertEqual(g.blocks.map { [$0.start, $0.end] }, [[0, 1], [5, 8]]); XCTAssertEqual(Set(g.blocks.map(\.id)).count, 2)
+        g.paint(blue, on: b, from: 9, to: 20)
+        g.repeatStretch(from: 0, to: 8)
+        XCTAssertEqual([8.5, 10, 14, 15.9].map { g.looks(at: $0)[a] }, [red, nil, red, red])
+        XCTAssertNil(g.looks(at: 10)[b], "the copy replaces what was there"); XCTAssertEqual(g.looks(at: 17)[b], blue)
+        g.erase(b, from: 16.05, to: 30); XCTAssertNil(g.looks(at: 16.01)[b], "no slivers")
+        g.removeLook(red); XCTAssertTrue(g.blocks.isEmpty)
+        g.paint(red, on: a, from: -1, to: 1); XCTAssertEqual(g.blocks[0].start, 0)
+    }
+
+    func testRulerSnapsToBeats() {
+        var song = Song(title: "s", videoID: "abc_DEF-123")
+        XCTAssertFalse(GridRuler(song).hasBeat); XCTAssertEqual(GridRuler(song).firstBar, 0)
+        song.setTapped(bpm: 100, at: 10)
+        let r = GridRuler(song)
+        XCTAssertEqual(r.firstBar, -5)
+        let s = r.snap(10.7, 11.3, cell: 1); XCTAssertEqual(s.from, 10.6, accuracy: 0.001); XCTAssertEqual(s.to, 11.8, accuracy: 0.001)
+        let back = r.snap(11.3, 10.7, cell: 1); XCTAssertEqual(back.from, s.from); XCTAssertEqual(back.to, s.to)
+        XCTAssertEqual(r.snap(0.1, 0.1, cell: 4).from, 0)
+        song.setTapped(bpm: 200, at: 0); XCTAssertEqual(GridRuler(song).cells, [1, 2, 4], "no fast blinking")
+    }
+
+    func testBlocksRunLights() {
+        let k = Fixture(name: "k", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
+        var d = desk(k, l)
+        for look in BlockLook.starters {
+            d.wear(look, on: k.id); d.wear(look, on: l.id); d.setTempo(bpm: 120, beats: 0)
+            XCTAssertGreaterThan(d.render()[0]![0], 0); XCTAssertGreaterThan(d.render()[0]![16], 0); XCTAssertEqual(d.render()[0]![1], 0, "no strobe")
+            d.setTempo(bpm: 120, beats: 0.5); XCTAssertGreaterThan(d.render()[0]![0], 0, "the Kinta can't fade, so it stays on")
+        }
+        d.wear(BlockLook.starters[5], on: l.id); d.setTempo(bpm: 120, beats: 0.5); XCTAssertLessThan(d.render()[0]![16], 40, "beat")
+        d.wear(nil, on: k.id); d.wear(nil, on: l.id)
+        XCTAssertEqual(d.render()[0]![0], 0); XCTAssertEqual(d.render()[0]![16], 0); XCTAssertTrue(d.effects.isEmpty)
+    }
+
+    func testPartsBecomeBlocks() throws {
+        let k = Fixture(name: "Kinta", profile: .miniKinta)
+        let l = Fixture(name: "l", profile: .ukingPar, address: 17), r = Fixture(name: "r", profile: .ukingPar, address: 33)
+        var show = Show(); show.fixtures = [k, l, r]
+        let a = SongAnalysis(parts: [.init(start: 0, level: .quiet), .init(start: 10, level: .big), .init(start: 20, level: .steady), .init(start: 30, level: .big)],
+                             notes: [.init(time: 1, pitch: 0)], end: 40)
+        let made = ShowMaker.make(a, title: "Song", bpm: 120, show: show, idea: 0)
+        show.scenes = made.scenes
+        var song = Song(title: "Song", videoID: "abc_DEF-123"); song.setTapped(bpm: 120, at: 0); song.replaceSections(made.sections)
+        var looks = show.looks
+        let g = SongGrid.from(song, show: show, length: 45, looks: &looks)
+        XCTAssertEqual(g.looks(at: 5).count, 3)
+        for t in stride(from: 10.25, to: 20, by: 0.5) {
+            let on = g.looks(at: t); XCTAssertNotNil(on[k.id]); XCTAssertNotEqual(on[l.id] == nil, on[r.id] == nil, "pars take turns")
+        }
+        XCTAssertNotEqual(g.looks(at: 10.25)[l.id] == nil, g.looks(at: 10.75)[l.id] == nil)
+        XCTAssertEqual(looks.first { $0.id == g.looks(at: 35)[l.id] }?.motion, .rainbow)
+        XCTAssertEqual(looks.first { $0.id == g.looks(at: 5)[k.id] }?.followsTune, true)
+        XCTAssertTrue(g.looks(at: 41).isEmpty, "dark at the end")
+        let count = looks.count; _ = SongGrid.from(song, show: show, length: 45, looks: &looks); XCTAssertEqual(looks.count, count, "looks are reused")
+        song.grid = g; show.songs = [song]; show.looks = looks
+        XCTAssertEqual(try Show(backup: show.backupData()), show)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: show.backupData()) as? [String: Any]); old["looks"] = nil
+        XCTAssertEqual(try Show(backup: JSONSerialization.data(withJSONObject: old)).looks, BlockLook.starters)
+    }
+
+    // MARK: Listening
+
+    /// Kick on each beat, snare on 2 and 4, and a hat in between.
+    private func drums(bpm: Double, seconds: Double, rate: Double = 16000) -> [Float] {
+        var out = [Float](repeating: 0, count: Int(seconds * rate)), seed: UInt32 = 1
+        let period = 60 / bpm
+        for i in out.indices {
+            seed = seed &* 1664525 &+ 1013904223
+            let noise = Double(seed) / Double(UInt32.max) * 2 - 1
+            let t = Double(i) / rate, beat = Int(t / period), since = t - Double(beat) * period
+            var x = sin(2 * Double.pi * 60 * since) * exp(-since * 25) + noise * 0.02
+            if beat % 2 == 1 { x += noise * exp(-since * 30) * 0.6 }
+            if since > period / 2 { x += noise * exp(-(since - period / 2) * 80) * 0.2 }
+            out[i] = Float(x * 0.1)
+        }
+        return out
+    }
+
+    private func listen(_ sound: [Float], preferring bpm: Double? = nil) -> (beats: [BeatFollower.Beat], follower: BeatFollower) {
+        var detector = BeatDetector(sampleRate: 16000), follower = BeatFollower(), beats: [BeatFollower.Beat] = []
+        detector.preferredBPM = bpm
+        for start in stride(from: 0, to: sound.count, by: 1600) {
+            let end = min(start + 1600, sound.count)
+            if let e = detector.process(Array(sound[start..<end])), let b = follower.update(e, at: Double(end) / 16000) { beats.append(b) }
+        }
+        return (beats, follower)
+    }
+
+    func testHearsSpeedAndBeat() throws {
+        for bpm in [84.0, 120, 143] {
+            let beat = try XCTUnwrap(listen(drums(bpm: bpm, seconds: 9)).beats.last)
+            XCTAssertEqual(beat.bpm, bpm, accuracy: 1)
+            let steps = beat.time * bpm / 60
+            XCTAssertEqual((steps - steps.rounded()) * 60 / bpm, 0, accuracy: 0.03, "beat time at \(bpm)")
+        }
+    }
+
+    func testPreferenceChoosesHalfOrDoubleSpeed() throws {
+        let sound = drums(bpm: 80, seconds: 9)
+        XCTAssertEqual(try XCTUnwrap(listen(sound, preferring: 80).beats.last).bpm, 80, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(listen(sound, preferring: 160).beats.last).bpm, 160, accuracy: 2)
+    }
+
+    func testIgnoresSilenceAndNoiseAndKeepsTempoAfterMusicStops() {
+        XCTAssertTrue(listen([Float](repeating: 0, count: 16000 * 8)).beats.isEmpty)
+        var seed: UInt32 = 7
+        let noise = (0..<16000 * 12).map { _ -> Float in seed = seed &* 1664525 &+ 1013904223; return Float(seed >> 8) / 1e9 }
+        XCTAssertTrue(listen(noise).beats.isEmpty)
+        let (_, follower) = listen(drums(bpm: 120, seconds: 8) + noise + noise)
+        XCTAssertFalse(follower.isFollowing)
+        XCTAssertEqual(follower.beat?.bpm ?? 0, 120, accuracy: 3)
+    }
+
+    func testFollowMovesToNearestBeatOnly() {
+        var d = desk()
+        d.advance(by: 1.55)   // 3.1 beats at 120 BPM
+        d.follow(bpm: 120, secondsSinceBeat: 0)
+        XCTAssertEqual(d.beats, 3, accuracy: 0.001)
+        d.follow(bpm: 120, secondsSinceBeat: 0.45)   // 0.9 beats after one, so 0.1 before the next
+        XCTAssertEqual(d.beats, 2.9, accuracy: 0.001)
+        d.follow(bpm: 120.1, secondsSinceBeat: 0); XCTAssertEqual(d.show.bpm, 120)
+        d.follow(bpm: 126.04, secondsSinceBeat: 0); XCTAssertEqual(d.show.bpm, 126)
+        d.follow(bpm: .nan, secondsSinceBeat: 0); XCTAssertEqual(d.show.bpm, 126)
+    }
+
+    // MARK: Mini Kinta
+
+    func testKintaColorsMastersAndBlackout() {
+        let f = Fixture(name: "k", profile: .miniKinta, address: 15)
+        var d = desk(f)
+        func out() -> [UInt8] { Array(d.render()[0]![14..<18]) }
+        XCTAssertEqual(out(), [0, 0, 0, 0], "dark until turned up")
+        d.set([f.id], "dimmer", to: 0.4)
+        XCTAssertEqual(out(), [58, 0, 0, 0])
+        d.setColor([f.id], r: 1, g: 0, b: 0); XCTAssertEqual(out()[0], 13)
+        d.setColor([f.id], r: 0, g: 1, b: 1); XCTAssertEqual(out()[0], 118)
+        d.setColor([f.id], r: 1, g: 0.8, b: 0); XCTAssertEqual(out()[0], 73)
+        d.set([f.id], "other:Auto show", to: 60.0 / 255); XCTAssertEqual(out()[3], 60)
+        d.master = 0.5; XCTAssertEqual(out()[0], 73, "a master must not change the color")
+        d.blackout = true; XCTAssertEqual(out(), [0, 0, 0, 0])
+        d.setOverride(universe: 0, channel: 15, value: 13); XCTAssertEqual(out()[0], 0)
+        d.blackout = false; XCTAssertEqual(out()[0], 13)
+    }
+
+    func testKintaColorJumpsInsteadOfFading() {
+        let f = Fixture(name: "k", profile: .miniKinta)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 1); d.setColor([f.id], r: 1, g: 0, b: 0)
+        let key = f.profile.channels[0].key
+        d.recall(LightScene(name: "s", fadeSeconds: 4, look: [f.id: ["dimmer": 1, key: 58.0 / 255]]))
+        d.advance(by: 0.1)
+        XCTAssertEqual(d.render()[0]?[0], 58)
+    }
+
+    func testUkingUsesSevenChannels() {
+        let f = Fixture(name: "u", profile: .ukingPar, address: 8)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 1); d.setColor([f.id], r: 1, g: 0, b: 0)
+        XCTAssertEqual(Array(d.render()[0]![7..<14]), [255, 255, 0, 0, 0, 0, 0])
+    }
+
+    func testShowsSavedByTheFirstVersionStillOpen() throws {
+        let old = #"{"attribute":"red","name":"Red","isFine":false,"defaultValue":1}"#
+        XCTAssertNil(try JSONDecoder().decode(ProfileChannel.self, from: Data(old.utf8)).options)
+    }
+
+    // MARK: Effects
+
+    func testChaseLightsOneAtATime() {
+        let fixtures = (0..<4).map { Fixture(name: "\($0)", profile: dimmer, address: $0 + 1) }
+        var show = Show(); show.fixtures = fixtures; show.bpm = 60
+        var d = ControlState(show: show)
+        d.set(fixtures.map(\.id), "dimmer", to: 1)
+        d.apply(Effect(kind: .chase, fixtureIDs: fixtures.map(\.id), cyclesPerBeat: 1))
+        for i in 0..<4 {
+            let out = Array(d.render()[0]!.prefix(4))
+            XCTAssertEqual(out.enumerated().map { $0.element == 255 ? $0.offset : -1 }.filter { $0 >= 0 }, [i])
+            d.advance(by: 0.25)
+        }
+    }
+
+    func testRainbowAndCircleStayInRange() {
+        let f = Fixture(name: "h", profile: head)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 1); d.set([f.id], "pan", to: 0.95)
+        d.apply(Effect(kind: .rainbow, fixtureIDs: [f.id])); d.apply(Effect(kind: .circle, fixtureIDs: [f.id]))
+        for _ in 0..<200 {
+            d.advance(by: 0.033)
+            XCTAssertTrue(d.resolved(f).values.allSatisfy { (0...1).contains($0) })
+        }
+    }
+
+    func testColorRoundTrip() {
+        for h in stride(from: 0.0, to: 1.0, by: 0.05) {
+            let c = ColorMath.rgb(hue: h, saturation: 0.7)
+            let back = ColorMath.hueSaturation(r: c.r, g: c.g, b: c.b)
+            XCTAssertEqual(back.hue, h, accuracy: 1e-9)
+            XCTAssertEqual(back.saturation, 0.7, accuracy: 1e-9)
+        }
+        XCTAssertTrue(ColorMath.rgb(hue: 0, saturation: 1) == (1, 0, 0))
+    }
+
+    // MARK: Patch
+
+    func testPatchHelpers() {
+        var show = Show()
+        show.fixtures = [Fixture(name: "a", profile: rgbw, address: 1), Fixture(name: "b", profile: rgbw, address: 9)]
+        XCTAssertEqual(show.nextFreeAddress(universe: 0, count: 4), 5)
+        XCTAssertEqual(show.nextFreeAddress(universe: 0, count: 5), 13)
+        XCTAssertEqual(show.nextFreeAddress(universe: 1, count: 5), 1)
+        XCTAssertNil(show.nextFreeAddress(universe: 0, count: 501))
+        XCTAssertEqual(show.conflicts(for: Fixture(name: "c", profile: rgbw, address: 4)).map(\.name), ["a"])
+        let run = Show.run(of: rgbw, count: 3, name: "Par", universe: 0, address: 505)
+        XCTAssertEqual(run.map { [$0.universe, $0.address] }, [[0, 505], [0, 509], [1, 1]])
+    }
+
+    func testShowSurvivesSaving() throws {
+        let f = Fixture(name: "a", profile: head)
+        var d = desk(f)
+        d.set([f.id], "dimmer", to: 0.3)
+        d.show.scenes = [d.capture(name: "s", fadeSeconds: 1, fixtureIDs: [f.id])]
+        d.show.outputs = [OutputTarget(name: "n", host: "10.0.0.2")]
+        XCTAssertEqual(try JSONDecoder().decode(Show.self, from: JSONEncoder().encode(d.show)), d.show)
+    }
+
+    // MARK: Real sockets
+
+    func testEngineOverTheNetwork() throws {
+        let node = try UDPSocket(localPort: 26454)
+        let f = Fixture(name: "a", profile: dimmer, universe: 3, address: 5)
+        var show = Show(); show.fixtures = [f]; show.outputs = [OutputTarget(name: "n", host: "127.0.0.1")]
+        let engine = DeskEngine(state: ControlState(show: show), localPort: 26455, remotePort: 26454)
+        engine.start()
+        defer { engine.stop() }
+        engine.edit { $0.set([f.id], "dimmer", to: 1) }
+        func latest(after seconds: Double) -> [[UInt8]] {
+            Thread.sleep(forTimeInterval: seconds)
+            var all: [[UInt8]] = []
+            while let p = node.receive() { all.append(p.bytes) }
+            return all
+        }
+        let first = latest(after: 0.4)
+        XCTAssertEqual(first.last?[14], 3)
+        XCTAssertEqual(first.last?[18 + 4], 255)
+        let idle = latest(after: 2).count
+        XCTAssertTrue((1...4).contains(idle), "a still picture is only refreshed, got \(idle)")
+        engine.edit { $0.removeFixtures([f.id]) }
+        let gone = latest(after: 0.4)
+        XCTAssertEqual(gone.last?[18 + 4], 0, "removed fixture goes dark")
+        XCTAssertEqual(latest(after: 1).count, 0)
+    }
+
+    func testDiscoveryStillWorksAfterRestart() throws {
+        let node = try UDPSocket(localPort: 26464)
+        let engine = DeskEngine(state: ControlState(), localPort: 26465, remotePort: 26464)
+        engine.start()
+        Thread.sleep(forTimeInterval: 0.1)
+        engine.start()
+        Thread.sleep(forTimeInterval: 0.1)
+        defer { engine.stop() }
+        engine.scan(extraHosts: ["127.0.0.1"])
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(node.receive()?.bytes, ArtNet.poll())
+        var reply = [UInt8](repeating: 0, count: 239)
+        reply.replaceSubrange(0..<10, with: Array("Art-Net".utf8) + [0, 0, 0x21])
+        // Like many real nodes, answer to the fixed port and not to the sender's port.
+        try node.send(reply, host: "127.0.0.1", port: 26465)
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(engine.snapshot().nodes.map(\.host), ["127.0.0.1"])
+    }
+}
