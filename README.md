@@ -21,3 +21,7 @@ The project needs the Local Network capability. Microphone and Media Library are
 The engine is tested with `swift test` on a Mac.
 
 Strobe and fast flashing can trigger seizures. Strobe controls are hidden until they're turned on.
+
+## Releases
+
+Projects follow numbered releases, because Swift Playground may not pick up new commits on a branch. App version 15 is tag `1.15.0`. Every update needs a new tag that starts with `1.`, or **Update All Package Dependencies** won't find it.
