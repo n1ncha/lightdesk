@@ -24,4 +24,4 @@ Strobe and fast flashing can trigger seizures. Strobe controls are hidden until 
 
 ## Releases
 
-Projects follow numbered releases, because Swift Playground may not pick up new commits on a branch. App version 15 is tag `1.15.0`. Every update needs a new tag that starts with `1.`, or **Update All Package Dependencies** won't find it.
+Projects follow numbered releases, because Swift Playground may not pick up new commits on a branch. App version 15 is tag `1.15.0`. To publish an update, raise `lightDeskVersion` in `LightDeskScene.swift` and push to `main`; a GitHub Action makes the release.

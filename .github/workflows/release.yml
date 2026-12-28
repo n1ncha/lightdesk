@@ -1,0 +1,31 @@
+name: Release
+
+# Publishes a numbered release when lightDeskVersion changes, so Swift Playground
+# can find the update. App version 15 becomes release 1.15.0.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish this version if it's new
+        run: |
+          version=$(sed -nE 's/^let lightDeskVersion = "([0-9]+)"$/\1/p' Sources/LightDeskKit/LightDeskScene.swift)
+          [ -n "$version" ] || { echo "No version number found"; exit 1; }
+          tag="1.$version.0"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already published"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Version $version" --notes "LightDesk version $version"
+          fi
