@@ -424,6 +424,47 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(song.beatOne), 4 * 60 / 60.1, accuracy: 0.001)
     }
 
+    // MARK: Keeping things safe
+
+    func testDeletedSongsComeBack() throws {
+        let k = Fixture(name: "k", profile: .miniKinta), gone = UUID()
+        var show = Show(); show.fixtures = [k]
+        let own = LightScene(name: "own", fadeSeconds: 0, look: [:]), made = LightScene(name: "made", fadeSeconds: 0, look: [:])
+        let look = BlockLook(name: "x", red: 1, green: 0, blue: 0); show.looks.append(look); show.scenes = [own, made]
+        var song = Song(title: "a", audioFile: "a.mp3"); song.madeSceneIDs = [made.id]; song.grid = SongGrid()
+        song.grid?.paint(look.id, on: k.id, from: 0, to: 5)
+        let before = song
+        song.grid?.paint(look.id, on: gone, from: 0, to: 5)
+        show.songs = [song, Song(title: "b", videoID: "abc_DEF-123")]
+        XCTAssertEqual(show.deleteSong(song.id), [], "its file is kept"); XCTAssertEqual(show.songs.map(\.title), ["b"]); XCTAssertEqual(show.scenes, [own])
+        show.looks.removeAll { $0.id == look.id }
+        XCTAssertEqual(try Show(backup: show.backupData()).deletedSongs.map(\.song), show.deletedSongs.map(\.song))
+        show.bringBackSong(song.id)
+        XCTAssertEqual(show.songs.last, before, "blocks for a light that's gone are left out"); XCTAssertEqual(show.scenes, [own, made]); XCTAssertTrue(show.looks.contains(look)); XCTAssertTrue(show.deletedSongs.isEmpty)
+        _ = show.deleteSong(song.id)
+        var files: [String] = []
+        for i in 0..<Show.mostDeleted { let s = Song(title: "\(i)", videoID: "abc_DEF-123"); show.songs.append(s); files += show.deleteSong(s.id) }
+        XCTAssertEqual(files, ["a.mp3"], "only once it's too old to come back"); XCTAssertEqual(show.deletedSongs.count, Show.mostDeleted)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: show.backupData()) as? [String: Any]); old["deletedSongs"] = nil
+        XCTAssertTrue(try Show(backup: JSONSerialization.data(withJSONObject: old)).deletedSongs.isEmpty, "files from older versions open")
+    }
+
+    func testAutomaticBackups() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let backups = AutoBackups(folder: folder)
+        XCTAssertFalse(backups.add(Show()), "an empty show isn't worth keeping"); XCTAssertTrue(backups.all().isEmpty)
+        var show = Show(); let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 12))!
+        for day in 0..<30 { for n in 0..<10 {
+            show.songs = [Song(title: "\(day)/\(n)", videoID: "abc_DEF-123")]
+            XCTAssertTrue(backups.add(show, at: Calendar.current.date(byAdding: .day, value: day, to: noon)!.addingTimeInterval(Double(n) * 600)))
+        } }
+        XCTAssertFalse(backups.add(show), "nothing changed")
+        let titles = try backups.all().map { try Show(backup: Data(contentsOf: $0.url)).songs[0].title }
+        XCTAssertEqual(Array(titles.prefix(8)), ["29/9", "29/8", "29/7", "29/6", "29/5", "29/4", "28/9", "27/9"])
+        XCTAssertEqual(titles.count, 19); XCTAssertEqual(titles.last, "16/9")
+    }
+
     // MARK: Scanners
 
     func testScannerDesk() {

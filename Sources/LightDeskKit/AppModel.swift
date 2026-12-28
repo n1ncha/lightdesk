@@ -121,6 +121,7 @@ final class AppModel {
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var savedShow: Show
+    @ObservationIgnored private var lastAutoBackup = Date()
     @ObservationIgnored private var taps: [Date] = []
 
     init() {
@@ -133,6 +134,8 @@ final class AppModel {
         saveError = problem
         engine = DeskEngine(state: initial)
         watchSpeaker()
+        // A copy of what was there when the app opened, before anything changes.
+        if problem == nil { Self.autoBackups.add(show) }
     }
 
     var selectedFixtures: [Fixture] { selection.compactMap { id in show.fixtures.first { $0.id == id } } }
@@ -204,6 +207,7 @@ final class AppModel {
     func restore(_ show: Show) {
         selection = []
         openSong(nil)
+        Self.autoBackups.add(state.show)
         edit { $0.replaceShow(show) }
     }
 
@@ -373,6 +377,7 @@ final class AppModel {
         music.unload()
         library.unload()
         guard let song else { player.unload(); return }
+        UserDefaults.standard.set(song.id.uuidString, forKey: Self.lastSongKey)
         if let bpm = song.bpm, song.beatOne == nil { edit { $0.show.bpm = bpm } }
         if let id = song.videoID {
             player.load(id)
@@ -387,15 +392,27 @@ final class AppModel {
         }
     }
 
-    func deleteSong() {
-        let id = songID, file = song?.audioFile
-        openSong(nil)
-        if let file { MusicFiles.delete(file) }
-        let made = Set(show.songs.first { $0.id == id }?.madeSceneIDs ?? [])
-        edit {
-            $0.show.songs.removeAll { $0.id == id }
-            $0.show.scenes.removeAll { made.contains($0.id) }
-        }
+    /// Moves a song to Recently deleted, or the open one if none is named.
+    func deleteSong(_ id: UUID? = nil) {
+        guard let id = id ?? songID else { return }
+        if id == songID { openSong(nil) }
+        var unused: [String] = []
+        edit { unused = $0.show.deleteSong(id) }
+        unused.forEach(MusicFiles.delete)
+    }
+
+    func bringBackSong(_ id: UUID) { edit { $0.show.bringBackSong(id) } }
+
+    // MARK: Last song
+
+    private static let lastSongKey = "lastSong"
+
+    /// Opens the song he was working on last, or the newest one.
+    func openLastSong() {
+        guard songID == nil else { return }
+        let last = UserDefaults.standard.string(forKey: Self.lastSongKey).flatMap { UUID(uuidString: $0) }
+        let song = show.songs.first { $0.id == last } ?? show.songs.last
+        if let song { openSong(song.id) }
     }
 
     func changeSong(_ body: (inout Song) -> Void) {
@@ -607,6 +624,7 @@ final class AppModel {
 
     // MARK: Files
 
+    static var autoBackups: AutoBackups { AutoBackups(folder: URL.documentsDirectory.appending(path: "Backups")) }
     private static var fileURL: URL { URL.documentsDirectory.appending(path: "show.json") }
 
     private static func load() -> (Show, String?) {
@@ -617,7 +635,7 @@ final class AppModel {
             // Keep the unreadable file instead of saving an empty show over it.
             let backup = URL.documentsDirectory.appending(path: "show-unreadable-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: fileURL, to: backup)
-            return (Show(), "Your saved show couldn't be read. It was kept as \(backup.lastPathComponent) in the app's documents.")
+            return (Show(), "Your saved show couldn't be read. It was kept as \(backup.lastPathComponent) in the app's documents. To go back to an earlier copy, open Scenes > Automatic backups.")
         }
     }
 
@@ -635,6 +653,11 @@ final class AppModel {
         do {
             try JSONEncoder().encode(show).write(to: Self.fileURL, options: .atomic)
             savedShow = show
+            let now = Date()
+            if now.timeIntervalSince(lastAutoBackup) > 600 {
+                lastAutoBackup = now
+                Self.autoBackups.add(show)
+            }
         } catch {
             saveError = "Your show couldn't be saved: \(error.localizedDescription)"
         }

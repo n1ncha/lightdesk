@@ -4,7 +4,7 @@ import SwiftUI
 struct SongsView: View {
     @Environment(AppModel.self) private var model
     @State private var isAdding = false
-    @State private var isDeleting = false
+    @State private var isListing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -50,7 +50,7 @@ struct SongsView: View {
             }
         }
         .padding(20)
-        .onAppear { if model.songID == nil { model.openSong(model.show.songs.last?.id) } }
+        .onAppear { model.openLastSong() }
         .onDisappear { model.stopPerforming(); model.leaveSongs() }
         .sheet(isPresented: $isAdding) { AddSongSheet() }
         .sheet(isPresented: Binding(get: { model.isSyncShown }, set: { model.isSyncShown = $0 }), onDismiss: {
@@ -65,32 +65,18 @@ struct SongsView: View {
         } message: {
             Text(model.addSongProblem ?? "")
         }
-        .alert("Delete this song?", isPresented: $isDeleting) {
-            Button("Delete", role: .destructive) { model.deleteSong() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its parts are deleted too. Your own scenes stay, and so does the original music file.")
-        }
+        .sheet(isPresented: $isListing) { SongListSheet() }
     }
 
     private var header: some View {
         HStack {
             Text("Songs").font(.largeTitle.bold())
             Spacer()
-            if !model.show.songs.isEmpty {
-                Menu {
-                    ForEach(model.show.songs) { song in
-                        Button(song.title) { model.openSong(song.id) }
-                    }
-                } label: {
-                    Label(model.song?.title ?? "Choose a song", systemImage: "music.note").lineLimit(1)
-                }
+            if !model.show.songs.isEmpty || !model.show.deletedSongs.isEmpty {
+                Button { isListing = true } label: { Label("My songs (\(model.show.songs.count))", systemImage: "music.note.list") }
+                    .buttonStyle(.borderedProminent)
             }
             Button { isAdding = true } label: { Label("Add song", systemImage: "plus") }
-            if model.song != nil {
-                Button(role: .destructive) { isDeleting = true } label: { Image(systemName: "trash") }
-                    .accessibilityLabel("Delete song")
-            }
         }
         .buttonStyle(.bordered)
         .controlSize(.large)

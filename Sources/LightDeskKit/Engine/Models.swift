@@ -271,6 +271,8 @@ public struct Show: Codable, Equatable, Sendable {
     public var songs: [Song] = []
     /// Looks to draw with on a song's grid.
     public var looks: [BlockLook] = BlockLook.starters
+    /// Newest first.
+    public internal(set) var deletedSongs: [DeletedSong] = []
 
     public init() {}
 
@@ -285,6 +287,7 @@ public struct Show: Codable, Equatable, Sendable {
         bpm = try c.decode(Double.self, forKey: .bpm)
         songs = try c.decodeIfPresent([Song].self, forKey: .songs) ?? []
         looks = try c.decodeIfPresent([BlockLook].self, forKey: .looks) ?? BlockLook.starters
+        deletedSongs = try c.decodeIfPresent([DeletedSong].self, forKey: .deletedSongs) ?? []
     }
 
     public struct BadBackup: Error {}
@@ -306,7 +309,11 @@ public struct Show: Codable, Equatable, Sendable {
               colors.allSatisfy({ $0.count == 3 }),
               show.scenes.flatMap(\.effects).allSatisfy({ (0...16).contains($0.cyclesPerBeat) }),
               show.songs.allSatisfy(\.isValid),
-              show.looks.allSatisfy(\.isValid)
+              show.looks.allSatisfy(\.isValid),
+              show.deletedSongs.allSatisfy({ old in
+                  old.song.isValid && old.looks.allSatisfy(\.isValid)
+                      && old.scenes.flatMap(\.effects).allSatisfy { (0...16).contains($0.cyclesPerBeat) }
+              })
         else { throw BadBackup() }
         self = show
     }

@@ -24,6 +24,7 @@ struct BackupButtons: View {
     @State private var file: BackupFile?
     @State private var isExporting = false
     @State private var isImporting = false
+    @State private var isListing = false
     @State private var found: Show?
     @State private var message: String?
 
@@ -54,6 +55,8 @@ struct BackupButtons: View {
                 } message: {
                     Text(summary)
                 }
+            Button { isListing = true } label: { Label("Automatic backups", systemImage: "clock.arrow.circlepath") }
+                .sheet(isPresented: $isListing) { AutoBackupSheet() }
         }
         .buttonStyle(.bordered)
     }
