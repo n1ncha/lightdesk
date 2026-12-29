@@ -198,7 +198,7 @@ struct GridPanel: View {
         }
         let copying = HStack {
             if model.canFillGrid {
-                Button("Copy from parts") {
+                Button("Start over from parts") {
                     if song.grid?.blocks.isEmpty == false { isCopying = true } else { model.fillGridFromParts() }
                 }
             }
@@ -282,6 +282,7 @@ struct GridTracks: View {
                 lines(context, size, tracks: lights.count, height: height)
                 for block in song.grid?.blocks ?? [] {
                     guard let track = lights.firstIndex(where: { $0.id == block.fixtureID }) else { continue }
+                    guard looks[block.lookID]?.keepsOff(block.fixtureID) != true else { continue }
                     let left = window.x(block.start), right = window.x(block.end)
                     guard right > 0, left < size.width else { continue }
                     draw(context, looks[block.lookID], from: max(0, left), to: min(size.width, right), track: track, height: height)
@@ -304,7 +305,7 @@ struct GridTracks: View {
         let light = lights[new.track].id
         switch tool {
         case .draw:
-            if let look { model.changeGrid { $0.paint(look.id, on: light, from: new.from, to: new.to) } }
+            if let look { model.changeGrid { $0.draw(look, on: light, of: lights.map(\.id), from: new.from, to: new.to) } }
         case .erase:
             model.changeGrid { $0.erase(light, from: new.from, to: new.to) }
         case .copy:
@@ -326,7 +327,14 @@ struct GridTracks: View {
         let one = box(draft.from, draft.to, draft.track...draft.track)
         switch tool {
         case .draw:
-            draw(context, look, from: one.minX, to: one.maxX, track: draft.track, height: height)
+            guard let look, look.offLights != nil else {
+                draw(context, look, from: one.minX, to: one.maxX, track: draft.track, height: height)
+                return
+            }
+            for (track, light) in lights.enumerated() {
+                context.fill(Path(box(draft.from, draft.to, track...track)), with: .color(Color.black.opacity(0.7)))
+                if !look.keepsOff(light.id) { draw(context, look, from: one.minX, to: one.maxX, track: track, height: height) }
+            }
         case .erase:
             context.fill(Path(one), with: .color(Color.black.opacity(0.7)))
         case .copy:
@@ -425,6 +433,7 @@ private struct LookSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     TextField("Name", text: $look.name).font(.title3)
+                    lightSwitches
                     colors
                     Fader(label: "Bright", value: look.level) { look.level = max(0.05, $0) }
                     Picker("Movement", selection: $look.motion) {
@@ -482,6 +491,46 @@ private struct LookSheet: View {
             // Without the notes it holds one color.
             if !look.followsTune, let first = look.kintaColors?.first { look.kintaColors = [first] }
         }
+    }
+
+    /// Which lights are on, in any combination.
+    private var lightSwitches: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Which lights").font(.headline)
+            Picker("Which lights", selection: Binding(get: { look.offLights != nil }, set: { look.offLights = $0 ? look.offLights ?? [] : nil })) {
+                Text("The row I draw on").tag(false)
+                Text("I'll choose").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if look.offLights != nil {
+                HStack(spacing: 8) {
+                    ForEach(model.show.fixtures) { light in
+                        let isOn = !look.keepsOff(light.id)
+                        Button { flip(light.id) } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: isOn ? "lightbulb.fill" : "lightbulb.slash").font(.title2)
+                                Text(light.name).font(.callout.bold()).lineLimit(1)
+                                Text(isOn ? "On" : "Off").font(.caption)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 84)
+                            .foregroundStyle(isOn ? Color.black : Color.white)
+                            .background(isOn ? Color.orange : Color.well, in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(light.name), \(isOn ? "on" : "off")")
+                    }
+                }
+                Text("Draw this look on any row. It turns these lights on and the others off, all at once.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func flip(_ light: UUID) {
+        var off = look.offLights ?? []
+        if let i = off.firstIndex(of: light) { off.remove(at: i) } else { off.append(light) }
+        look.offLights = off
     }
 
     /// The Kinta's own colors and mixes, by name. It holds one, or goes through several with the notes.

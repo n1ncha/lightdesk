@@ -93,7 +93,7 @@ extension AppModel {
 
     /// Shows a look on every light while it's being made.
     func tryLook(_ look: BlockLook) {
-        edit { state in for light in state.show.fixtures { state.wear(look, on: light.id) } }
+        edit { state in for light in state.show.fixtures { state.wear(look.keepsOff(light.id) ? nil : look, on: light.id) } }
         wornLooks = nil
     }
 
@@ -114,6 +114,7 @@ extension AppModel {
         for (light, action) in playedPads {
             if case .look(let id) = action { looks[light] = show.looks.first { $0.id == id } } else { looks[light] = nil }
         }
+        for (light, look) in looks where look.keepsOff(light) { looks[light] = nil }
         let old = wornLooks
         if let old, old == looks { return }
         wornLooks = looks

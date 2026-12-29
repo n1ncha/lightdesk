@@ -21,6 +21,11 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
     /// Nil means the look's main color, or the usual ones for notes.
     public var kintaColors: [Int]?
     public var kintaSpeed: KintaSpeed?
+    /// Lights that this look keeps off. Drawing it then covers every light, on or off.
+    /// Nil means it only goes on the light it's drawn on.
+    public var offLights: [UUID]?
+
+    public func keepsOff(_ light: UUID) -> Bool { offLights?.contains(light) == true }
 
     public init(id: UUID = UUID(), name: String, red: Double, green: Double, blue: Double, level: Double = 1,
                 motion: Motion = .steady, spin: String = "Stop", followsTune: Bool = false) {
@@ -142,6 +147,14 @@ public struct SongGrid: Codable, Equatable, Sendable {
         guard blocks.count + new.blocks.count + 2 * new.fixtures.count < Self.most else { return }
         for id in new.fixtures { erase(id, from: start, to: start + clip.length) }
         for b in new.blocks { paint(b.lookID, on: b.fixtureID, from: b.start, to: b.end) }
+    }
+
+    /// Draws a look on one light, or on every light if the look says which ones are on.
+    public mutating func draw(_ look: BlockLook, on fixture: UUID, of lights: [UUID], from: Double, to: Double) {
+        guard look.offLights != nil else { paint(look.id, on: fixture, from: from, to: to); return }
+        for light in lights {
+            if look.keepsOff(light) { erase(light, from: from, to: to) } else { paint(look.id, on: light, from: from, to: to) }
+        }
     }
 
     /// Repeats a stretch right after itself, replacing what was there.

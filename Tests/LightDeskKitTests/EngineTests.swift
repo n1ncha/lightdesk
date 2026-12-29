@@ -725,6 +725,24 @@ final class CoreTests: XCTestCase {
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
     }
 
+    func testALookCanSayWhichLightsAreOn() throws {
+        let lights = [UUID(), UUID(), UUID()], old = UUID()
+        for combination in 0..<8 {
+            var look = BlockLook(name: "x", red: 1, green: 0, blue: 0); look.offLights = lights.indices.filter { combination & (1 << $0) == 0 }.map { lights[$0] }
+            for row in lights {
+                var g = SongGrid(); for l in lights { g.paint(old, on: l, from: 0, to: 10) }
+                g.draw(look, on: row, of: lights, from: 2, to: 4)
+                let want = Dictionary(uniqueKeysWithValues: lights.indices.filter { combination & (1 << $0) != 0 }.map { (lights[$0], look.id) })
+                XCTAssertEqual(g.looks(at: 3), want, "combination \(combination)")
+                for t in [1.0, 5] { XCTAssertEqual(g.looks(at: t).count, 3) }
+            }
+        }
+        let plain = BlockLook(name: "y", red: 1, green: 0, blue: 0); var g = SongGrid(); g.draw(plain, on: lights[1], of: lights, from: 0, to: 2)
+        XCTAssertEqual(g.looks(at: 1), [lights[1]: plain.id], "other looks still go on one row")
+        var show = Show(); show.looks = [plain]; XCTAssertFalse(String(decoding: try show.backupData(), as: UTF8.self).contains("offLights"))
+        show.looks[0].offLights = [lights[0]]; XCTAssertEqual(try Show(backup: show.backupData()), show)
+    }
+
     func testCopyAndPaste() {
         let a = UUID(), b = UUID(), c = UUID(), red = UUID(), blue = UUID()
         var g = SongGrid(); g.paint(red, on: a, from: 0, to: 6); g.paint(blue, on: a, from: 7, to: 8); g.paint(blue, on: b, from: 4, to: 5); g.paint(red, on: c, from: 0, to: 40)
