@@ -66,6 +66,23 @@ public struct LightBlock: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Blocks copied from a song, to paste somewhere else in it.
+public struct GridClip: Equatable, Sendable {
+    /// In seconds.
+    public var length: Double
+    public var fixtures: [UUID]
+    /// Their times count from the start of the copy.
+    public var blocks: [LightBlock]
+
+    /// What it would be if it began at `start`. A copy of one light can go on any light.
+    public func placed(at start: Double, on fixture: UUID?) -> (fixtures: [UUID], blocks: [LightBlock]) {
+        let other = fixtures.count == 1 ? fixture : nil
+        return (other.map { [$0] } ?? fixtures, blocks.map { b in
+            LightBlock(fixtureID: other ?? b.fixtureID, lookID: b.lookID, start: b.start + start, end: b.end + start)
+        })
+    }
+}
+
 /// A song drawn as blocks, with a track for each light. A light without a block is off.
 public struct SongGrid: Codable, Equatable, Sendable {
     /// Whether the grid runs the lights, instead of the song's parts.
@@ -110,6 +127,21 @@ public struct SongGrid: Codable, Equatable, Sendable {
         guard to - from > Self.shortest, blocks.count < Self.most - 2 else { return }
         erase(fixture, from: from, to: to)
         blocks.append(LightBlock(fixtureID: fixture, lookID: look, start: from, end: to))
+    }
+
+    public func copy(_ fixtures: [UUID], from: Double, to: Double) -> GridClip {
+        let inside = blocks.filter { fixtures.contains($0.fixtureID) && $0.start < to && $0.end > from }
+        return GridClip(length: max(0, to - from), fixtures: fixtures, blocks: inside.map { b in
+            LightBlock(fixtureID: b.fixtureID, lookID: b.lookID, start: max(from, b.start) - from, end: min(to, b.end) - from)
+        })
+    }
+
+    /// Replaces what was there, so empty places in the copy are empty here too.
+    public mutating func paste(_ clip: GridClip, at start: Double, on fixture: UUID? = nil) {
+        let new = clip.placed(at: start, on: fixture)
+        guard blocks.count + new.blocks.count + 2 * new.fixtures.count < Self.most else { return }
+        for id in new.fixtures { erase(id, from: start, to: start + clip.length) }
+        for b in new.blocks { paint(b.lookID, on: b.fixtureID, from: b.start, to: b.end) }
     }
 
     /// Repeats a stretch right after itself, replacing what was there.

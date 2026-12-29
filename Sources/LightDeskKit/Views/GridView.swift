@@ -10,12 +10,16 @@ extension BlockLook {
     }
 }
 
+enum GridTool: String, CaseIterable {
+    case draw, erase, copy, paste
+}
+
 /// A song as a grid. Each light has a track, time runs to the right, and an empty place means the light is off.
 struct GridPanel: View {
     @Environment(AppModel.self) private var model
     let song: Song
 
-    @State private var isErasing = false
+    @State private var tool = GridTool.draw
     @State private var lookID: UUID?
     @State private var editing: BlockLook?
     @State private var cell = 1.0
@@ -45,7 +49,7 @@ struct GridPanel: View {
                     let window = GridWindow(ruler: ruler, firstBar: first, bars: bars, size: geo.size)
                     VStack(spacing: 0) {
                         GridRulerView(window: window).frame(height: Self.rulerHeight)
-                        GridTracks(song: song, window: window, cell: size(ruler), look: isErasing ? nil : look, isErasing: isErasing)
+                        GridTracks(song: song, window: window, cell: size(ruler), look: look, tool: $tool)
                     }
                     .overlay(alignment: .topLeading) {
                         GridPlayhead(window: window, isFollowing: isFollowing) { firstBar = $0 }
@@ -58,7 +62,7 @@ struct GridPanel: View {
         .sheet(item: $editing, onDismiss: { model.showLightsNow() }) { look in
             LookSheet(look: look) { saved in
                 lookID = saved.id
-                isErasing = false
+                tool = .draw
             }
         }
         .alert("Clear the whole grid?", isPresented: $isClearing) {
@@ -80,27 +84,48 @@ struct GridPanel: View {
     // MARK: Tools
 
     private func tools(_ ruler: GridRuler) -> some View {
-        HStack(spacing: 12) {
-            Picker("Tool", selection: $isErasing) {
-                Text("Draw").tag(false)
-                Text("Erase").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 150)
+        let choosing = Picker("Tool", selection: $tool) {
+            ForEach(GridTool.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 270)
+        let sizing = HStack(spacing: 12) {
             Text(ruler.hasBeat ? "Beats" : "Size").font(.footnote).foregroundStyle(.secondary)
             Picker("Smallest block", selection: Binding(get: { size(ruler) }, set: { cell = $0 })) {
                 ForEach(ruler.cells, id: \.self) { beats in Text(cellName(beats, ruler)).tag(beats) }
             }
             .pickerStyle(.segmented)
             .frame(width: 180)
-            Spacer()
+        }
+        let undoing = HStack(spacing: 12) {
             Button { model.undoGrid() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .disabled(model.gridHistory.isEmpty)
             Button(role: .destructive) { isClearing = true } label: { Image(systemName: "trash") }
                 .disabled(song.grid?.blocks.isEmpty != false)
                 .accessibilityLabel("Clear the grid")
         }
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { choosing; sizing; Spacer(); undoing }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) { choosing; Spacer(); undoing }
+                    sizing
+                }
+            }
+            if let hint { Text(hint).font(.footnote).foregroundStyle(.secondary) }
+        }
         .buttonStyle(.bordered)
+    }
+
+    private var hint: String? {
+        switch tool {
+        case .draw, .erase: return nil
+        case .copy: return "Highlight the blocks you want to copy. Slide up or down to take more than one light. Zoom out for a longer part."
+        case .paste:
+            guard let clip = model.gridClip else { return "There's nothing to paste yet. Choose Copy first." }
+            return clip.fixtures.count == 1 ? "Tap where the copy should start. You can put it on any light, as many times as you like."
+                : "Tap where the copy should start. You can paste it as many times as you like."
+        }
     }
 
     private func cellName(_ beats: Double, _ ruler: GridRuler) -> String {
@@ -114,7 +139,7 @@ struct GridPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(model.show.looks) { item in
-                        Button { lookID = item.id; isErasing = false } label: {
+                        Button { lookID = item.id; tool = .draw } label: {
                             HStack(spacing: 8) {
                                 HStack(spacing: 0) {
                                     item.color
@@ -127,7 +152,7 @@ struct GridPanel: View {
                             .padding(8)
                             .background(Color.panel, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(!isErasing && item.id == look?.id ? Color.orange : Color.clear, lineWidth: 3))
+                                .strokeBorder(tool == .draw && item.id == look?.id ? Color.orange : Color.clear, lineWidth: 3))
                         }
                         .buttonStyle(.plain)
                     }
@@ -240,11 +265,12 @@ struct GridTracks: View {
     let window: GridWindow
     let cell: Double
     let look: BlockLook?
-    let isErasing: Bool
+    @Binding var tool: GridTool
     /// What the finger has covered so far.
     @State private var draft: Draft?
 
-    private struct Draft { var track: Int, from: Double, to: Double }
+    /// `track` is where the finger began, and `lastTrack` where it is.
+    private struct Draft { var track: Int, lastTrack: Int, from: Double, to: Double }
 
     var body: some View {
         let lights = model.show.fixtures
@@ -260,15 +286,7 @@ struct GridTracks: View {
                     guard right > 0, left < size.width else { continue }
                     draw(context, looks[block.lookID], from: max(0, left), to: min(size.width, right), track: track, height: height)
                 }
-                if let draft {
-                    let left = max(0, window.x(draft.from)), right = min(size.width, window.x(draft.to))
-                    if isErasing {
-                        let place = CGRect(x: left, y: CGFloat(draft.track) * height, width: max(1, right - left), height: height)
-                        context.fill(Path(place), with: .color(Color.black.opacity(0.7)))
-                    } else {
-                        draw(context, look, from: left, to: right, track: draft.track, height: height)
-                    }
-                }
+                if let draft { preview(context, size, draft, lights, looks, height) }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -276,22 +294,66 @@ struct GridTracks: View {
                 .onEnded { drag in
                     draft = nil
                     guard !lights.isEmpty else { return }
-                    let new = covered(drag, height, lights.count), light = lights[new.track].id
-                    if isErasing {
-                        model.changeGrid { $0.erase(light, from: new.from, to: new.to) }
-                    } else if let look {
-                        model.changeGrid { $0.paint(look.id, on: light, from: new.from, to: new.to) }
-                    }
+                    finish(covered(drag, height, lights.count), lights)
                 })
         }
         .accessibilityLabel("Light tracks")
     }
 
-    /// A drag stays on the track where it began, so a slanted finger doesn't matter.
+    private func finish(_ new: Draft, _ lights: [Fixture]) {
+        let light = lights[new.track].id
+        switch tool {
+        case .draw:
+            if let look { model.changeGrid { $0.paint(look.id, on: light, from: new.from, to: new.to) } }
+        case .erase:
+            model.changeGrid { $0.erase(light, from: new.from, to: new.to) }
+        case .copy:
+            model.gridClip = song.grid?.copy(tracks(new).map { lights[$0].id }, from: new.from, to: new.to)
+            if model.gridClip != nil { tool = .paste }
+        case .paste:
+            if let clip = model.gridClip { model.changeGrid { $0.paste(clip, at: new.from, on: lights[new.lastTrack].id) } }
+        }
+    }
+
+    private func tracks(_ d: Draft) -> ClosedRange<Int> { min(d.track, d.lastTrack)...max(d.track, d.lastTrack) }
+
+    /// Shows what lifting the finger will do.
+    private func preview(_ context: GraphicsContext, _ size: CGSize, _ draft: Draft, _ lights: [Fixture], _ looks: [UUID: BlockLook], _ height: CGFloat) {
+        func box(_ from: Double, _ to: Double, _ tracks: ClosedRange<Int>) -> CGRect {
+            let left = max(0, window.x(from)), right = min(size.width, window.x(to))
+            return CGRect(x: left, y: CGFloat(tracks.lowerBound) * height, width: max(1, right - left), height: CGFloat(tracks.count) * height)
+        }
+        let one = box(draft.from, draft.to, draft.track...draft.track)
+        switch tool {
+        case .draw:
+            draw(context, look, from: one.minX, to: one.maxX, track: draft.track, height: height)
+        case .erase:
+            context.fill(Path(one), with: .color(Color.black.opacity(0.7)))
+        case .copy:
+            let place = box(draft.from, draft.to, tracks(draft))
+            // Like a highlighter pen.
+            context.fill(Path(place), with: .color(Color.yellow.opacity(0.4)))
+            context.stroke(Path(place), with: .color(Color.yellow), lineWidth: 4)
+        case .paste:
+            guard let clip = model.gridClip else { return }
+            let new = clip.placed(at: draft.from, on: lights.indices.contains(draft.lastTrack) ? lights[draft.lastTrack].id : nil)
+            for (track, light) in lights.enumerated() where new.fixtures.contains(light.id) {
+                let place = box(draft.from, draft.from + clip.length, track...track)
+                context.fill(Path(place), with: .color(Color.black))
+                for b in new.blocks where b.fixtureID == light.id && window.x(b.start) < size.width {
+                    draw(context, looks[b.lookID], from: max(0, window.x(b.start)), to: min(size.width, window.x(b.end)), track: track, height: height)
+                }
+                context.stroke(Path(place), with: .color(Color.orange), lineWidth: 4)
+            }
+        }
+    }
+
+    /// Drawing stays on the track where it began, so a slanted finger doesn't matter. Pasting follows the finger.
     private func covered(_ drag: DragGesture.Value, _ height: CGFloat, _ tracks: Int) -> Draft {
-        let track = min(max(0, tracks - 1), max(0, Int(drag.startLocation.y / max(1, height))))
-        let cells = window.ruler.snap(window.time(drag.startLocation.x), window.time(drag.location.x), cell: cell)
-        return Draft(track: track, from: cells.from, to: cells.to)
+        func track(_ y: CGFloat) -> Int { min(max(0, tracks - 1), max(0, Int(y / max(1, height)))) }
+        let start = tool == .paste ? drag.location.x : drag.startLocation.x
+        let cells = window.ruler.snap(window.time(start), window.time(drag.location.x), cell: cell)
+        return Draft(track: track(drag.startLocation.y), lastTrack: track(drag.location.y), from: cells.from, to: cells.to)
     }
 
     private func lines(_ context: GraphicsContext, _ size: CGSize, tracks: Int, height: CGFloat) {

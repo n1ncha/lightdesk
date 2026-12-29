@@ -96,7 +96,7 @@ struct PadsPanel: View {
                                         size: CGSize(width: geo.size.width - Self.nameWidth, height: geo.size.height))
                 VStack(spacing: 0) {
                     GridRulerView(window: window).frame(height: 22)
-                    GridTracks(song: song, window: window, cell: 1, look: nil, isErasing: false).allowsHitTesting(false)
+                    GridTracks(song: song, window: window, cell: 1, look: nil, tool: .constant(.draw)).allowsHitTesting(false)
                 }
                 .overlay(alignment: .topLeading) { GridPlayhead(window: window, isFollowing: false) { _ in } }
                 .clipShape(RoundedRectangle(cornerRadius: 8))

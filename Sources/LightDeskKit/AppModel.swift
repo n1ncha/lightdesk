@@ -116,6 +116,8 @@ final class AppModel {
     @ObservationIgnored var loopJump: (host: Double, from: Double)?
     @ObservationIgnored var isWrapDue = false
     /// What the grid last put on each light, or nil if something else may have changed them.
+    /// Copied blocks, until another song is opened.
+    var gridClip: GridClip?
     @ObservationIgnored var wornLooks: [UUID: BlockLook]?
     /// For each light, the song time of the last color change made for the tune, and the colors it goes through.
     @ObservationIgnored private var lastColorTimes: [UUID: Double] = [:]
@@ -375,6 +377,7 @@ final class AppModel {
         showMessage = nil
         playedSection = nil
         gridHistory = []
+        gridClip = nil
         wornLooks = nil
         songTime = 0
         songDuration = 0

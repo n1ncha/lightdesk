@@ -725,6 +725,23 @@ final class CoreTests: XCTestCase {
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
     }
 
+    func testCopyAndPaste() {
+        let a = UUID(), b = UUID(), c = UUID(), red = UUID(), blue = UUID()
+        var g = SongGrid(); g.paint(red, on: a, from: 0, to: 6); g.paint(blue, on: a, from: 7, to: 8); g.paint(blue, on: b, from: 4, to: 5); g.paint(red, on: c, from: 0, to: 40)
+        let clip = g.copy([a, b], from: 4, to: 8); XCTAssertEqual(clip.length, 4); XCTAssertEqual(clip.blocks.count, 3, "a long block is cut at the edge")
+        g.paint(blue, on: b, from: 20, to: 30); let before = g
+        g.paste(clip, at: 21, on: c)
+        for t in [0.5, 1.5, 2.5, 3.5] { for id in [a, b] { XCTAssertEqual(g.looks(at: 21 + t)[id], before.looks(at: 4 + t)[id], "the same, with the same gaps") } }
+        for t in [0.5, 4.5, 7.5, 20.5, 25.5, 29.5] { XCTAssertEqual(g.looks(at: t), before.looks(at: t), "nothing else changes") }
+        XCTAssertEqual(g.looks(at: 22)[c], red, "several lights stay on their own tracks"); XCTAssertTrue(g.isValid)
+        XCTAssertEqual(Set(g.blocks.map(\.id)).count, g.blocks.count)
+        // One light's copy can go on another light, over itself too.
+        let one = g.copy([a], from: 4, to: 8); g.paste(one, at: 10, on: b); XCTAssertEqual([11.0, 12.5, 13.5].map { g.looks(at: $0)[b] }, [red, nil, blue]); XCTAssertNil(g.looks(at: 11)[a])
+        g.paste(one, at: 6, on: a); XCTAssertEqual([5.0, 7, 8.5, 9.5].map { g.looks(at: $0)[a] }, [red, red, nil, blue])
+        // An empty copy clears a place.
+        g.paste(g.copy([a], from: 60, to: 62), at: 0, on: a); XCTAssertNil(g.looks(at: 1)[a]); XCTAssertEqual(g.looks(at: 3)[a], red)
+    }
+
     func testWildChorusChangesOnlyTheChorus() throws {
         let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
         let old = [13, 103, 28, 148, 43]
