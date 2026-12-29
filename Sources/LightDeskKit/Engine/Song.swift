@@ -64,7 +64,7 @@ public struct Song: Codable, Equatable, Identifiable, Sendable {
     /// Looks the app made while filling the grid, as they were then.
     public var madeLooks: [BlockLook]?
     /// Always in order of start time.
-    public private(set) var sections: [SongSection]
+    public internal(set) var sections: [SongSection]
 
     public init(id: UUID = UUID(), title: String, videoID: String? = nil, audioFile: String? = nil,
                 libraryItem: LibraryItem? = nil, bpm: Double? = nil, sections: [SongSection] = []) {

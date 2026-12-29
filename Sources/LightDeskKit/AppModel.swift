@@ -81,7 +81,7 @@ final class AppModel {
     @ObservationIgnored private var songClock = SongClock()
     /// Reports from before a jump finishes would show the old place, so they wait.
     @ObservationIgnored private var jumpTarget: (time: Double, deadline: Double)?
-    @ObservationIgnored private var playedSection: SongSection?
+    @ObservationIgnored var playedSection: SongSection?
     @ObservationIgnored private let engine: DeskEngine
     @ObservationIgnored let microphone = Microphone()
     /// Making a light show, which `ShowBuilder.swift` takes care of.
@@ -566,6 +566,12 @@ final class AppModel {
                     if speed != nil { continue }
                 }
                 let held = time - lastColorTimes[light, default: time]
+                if speed == .wild {
+                    // A steady chase, whatever the notes do. They still swing it around.
+                    if held >= KintaSpeed.wild.longest { stepping.insert(light); lastColorTimes[light] = time }
+                    if note != nil { turning.insert(light) }
+                    continue
+                }
                 if note != nil {
                     if held >= speed?.hold ?? 0 { changing.insert(light); lastColorTimes[light] = time }
                     if speed != .slow || changing.contains(light) { turning.insert(light) }

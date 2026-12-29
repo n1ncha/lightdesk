@@ -260,6 +260,12 @@ private struct ShowMakerPanel: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(!model.canMakeShow)
+                if song.canHaveWildChorus {
+                    Button { model.makeChorusWild() } label: {
+                        Label("Wild chorus", systemImage: "sparkles").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 if let message = model.showMessage {
                     Text(message).font(.callout)
                 } else if song.analysis == nil && song.audioFile == nil {

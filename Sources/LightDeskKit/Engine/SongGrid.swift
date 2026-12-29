@@ -149,6 +149,7 @@ public struct SongGrid: Codable, Equatable, Sendable {
         }
     }
 
+    mutating func swapLook(_ old: UUID, for new: UUID) { for i in blocks.indices where blocks[i].lookID == old { blocks[i].lookID = new } }
     public mutating func removeLook(_ id: UUID) { blocks.removeAll { $0.lookID == id } }
     public mutating func removeFixtures(_ ids: Set<UUID>) { blocks.removeAll { ids.contains($0.fixtureID) } }
 }

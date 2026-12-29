@@ -155,6 +155,25 @@ extension AppModel {
         showMessage = "Your show is on the grid. Go to the start of the song and press play, then draw over anything you want to change." + beat
     }
 
+    /// Only for the open song, and only if version 26 made its show.
+    func makeChorusWild() {
+        guard showStep == .idle, var new = song, new.canHaveWildChorus else { return }
+        Self.autoBackups.add(state.show)
+        var looks = show.looks, random = SystemRandomNumberGenerator()
+        let before = Set(looks.map(\.id))
+        new.makeChorusWild(looks: &looks, using: &random)
+        // The looks this replaces go, unless he changed them or they're still in use.
+        let used = Set((show.songs.filter { $0.id != new.id } + [new]).flatMap { $0.grid?.blocks ?? [] }.map(\.lookID))
+        let stale = (new.madeLooks ?? []).filter { !used.contains($0.id) }
+        new.madeLooks = (new.madeLooks ?? []).filter { used.contains($0.id) } + looks.filter { !before.contains($0.id) }
+        rememberGrid()
+        edit { $0.show.looks = looks.filter { !stale.contains($0) } }
+        changeSong { $0 = new }
+        playedSection = nil
+        showLightsNow()
+        showMessage = "The chorus of this song is wild now. Nothing else changed. To go back, tap Undo on the Grid page."
+    }
+
     /// Whether the open song has notes for the Kinta to follow.
     var canFollowTune: Bool {
         song?.analysis?.notes.isEmpty == false

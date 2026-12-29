@@ -52,11 +52,9 @@ public struct KintaColor: Identifiable, Equatable, Sendable {
             let speed: KintaSpeed
             switch kind {
             case "Chorus":
-                // Strong colors that stand out from each other, with two paler ones between them.
-                let vivid = all.filter { $0.isVivid && $0 != lead }.shuffled(using: &random)
-                let pale = all.filter { !$0.isVivid }.shuffled(using: &random)
-                colors += [pale[0].id, vivid[0].id, pale[1].id, vivid[1].id]
-                speed = .fast
+                // A chase through all the strongest colors and white, in a different order for each song.
+                colors = chase(from: lead.id, using: &random)
+                speed = .wild
             case "Verse":
                 colors += mates(of: lead, 2, not: used, using: &random)
                 speed = .medium
@@ -67,6 +65,11 @@ public struct KintaColor: Identifiable, Equatable, Sendable {
             used.formUnion(colors)
             return KintaStyle(colors: colors, speed: speed)
         }
+    }
+
+    /// The seven strongest colors.
+    static func chase(from first: Int, using random: inout some RandomNumberGenerator) -> [Int] {
+        [first] + all.filter { ($0.isVivid || $0.parts == [[1, 1, 1]]) && $0.id != first }.shuffled(using: &random).map(\.id)
     }
 
     /// Paler colors that go with one, because they share its LEDs. Ones other parts don't have come first.
@@ -84,29 +87,58 @@ public struct KintaColor: Identifiable, Equatable, Sendable {
 
 /// How busy the Kinta is while it follows the notes. Looks without one change color on every note.
 public enum KintaSpeed: String, Codable, CaseIterable, Sendable {
-    case slow, medium, fast
+    case slow, medium, fast, wild
 
     /// The shortest time a color stays, in seconds. Notes are never closer than `ShowMaker.shortestChange`.
     var hold: Double {
-        switch self { case .slow: 3; case .medium: 1; case .fast: 0 }
+        switch self { case .slow: 3; case .medium: 1; case .fast: 0; case .wild: ShowMaker.shortestChange }
     }
     /// When to change without waiting for a note.
     var longest: Double {
-        switch self { case .slow: 6; case .medium: 2.5; case .fast: 1.2 }
+        switch self { case .slow: 6; case .medium: 2.5; case .fast: 1.2; case .wild: ShowMaker.shortestChange }
     }
     /// How much of the way that's left it turns for a note.
     var turn: Double {
-        switch self { case .slow: 0.3; case .medium: 0.5; case .fast: 0.75 }
+        switch self { case .slow: 0.3; case .medium: 0.5; case .fast: 0.75; case .wild: 0.85 }
     }
     /// How long it takes to glide from one end to the other.
     var glide: Double {
-        switch self { case .slow: 9; case .medium: 4.5; case .fast: 2.2 }
+        switch self { case .slow: 9; case .medium: 4.5; case .fast: 2.2; case .wild: 1.2 }
     }
 }
 
 struct KintaStyle: Equatable, Sendable {
     var colors: [Int]
     var speed: KintaSpeed
+}
+
+extension SongSection {
+    /// The way version 26 made a chorus. Nothing else has five colors and this speed on a part.
+    var isPlainChorus: Bool { name == "Chorus" && kintaSpeed == .fast && kintaColors?.count == 5 }
+}
+
+extension Song {
+    var canHaveWildChorus: Bool { sections.contains(where: \.isPlainChorus) }
+
+    /// Gives a show from version 26 the chorus that newer shows get. Everything else stays, and so do other songs:
+    /// their looks aren't changed, because this song gets new ones.
+    mutating func makeChorusWild(looks: inout [BlockLook], using random: inout some RandomNumberGenerator) {
+        guard let old = sections.first(where: \.isPlainChorus)?.kintaColors, let first = old.first else { return }
+        let chase = KintaColor.chase(from: first, using: &random)
+        for i in sections.indices where sections[i].isPlainChorus && sections[i].kintaColors == old {
+            sections[i].kintaColors = chase
+            sections[i].kintaSpeed = .wild
+        }
+        let used = Set(grid?.blocks.map(\.lookID) ?? [])
+        for look in looks where used.contains(look.id) && look.kintaSpeed == .fast && look.kintaColors == old {
+            var new = look
+            new.id = UUID()
+            new.kintaColors = chase
+            new.kintaSpeed = .wild
+            looks.append(new)
+            grid?.swapLook(look.id, for: new.id)
+        }
+    }
 }
 
 extension BlockLook {
