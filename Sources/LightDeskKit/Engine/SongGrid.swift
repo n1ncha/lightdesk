@@ -20,6 +20,7 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
     /// The Mini Kinta's own colors. It holds the first, or goes through them all with the notes.
     /// Nil means the look's main color, or the usual ones for notes.
     public var kintaColors: [Int]?
+    public var kintaSpeed: KintaSpeed?
 
     public init(id: UUID = UUID(), name: String, red: Double, green: Double, blue: Double, level: Double = 1,
                 motion: Motion = .steady, spin: String = "Stop", followsTune: Bool = false) {
@@ -219,6 +220,7 @@ extension SongGrid {
                     if look.followsTune, light.profile.id == FixtureProfile.miniKinta.id, let colors = section.kintaColors {
                         look.name = "\(section.name) \(light.name)"
                         look.setKintaColors(colors)
+                        look.kintaSpeed = section.kintaSpeed
                     }
                 }
                 if effects.contains(where: { $0.kind == .rainbow }) {

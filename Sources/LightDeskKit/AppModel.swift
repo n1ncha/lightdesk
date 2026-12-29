@@ -117,8 +117,9 @@ final class AppModel {
     @ObservationIgnored var isWrapDue = false
     /// What the grid last put on each light, or nil if something else may have changed them.
     @ObservationIgnored var wornLooks: [UUID: BlockLook]?
-    /// Song time of the last color change made for the tune.
-    @ObservationIgnored private var lastColorTime = 0.0
+    /// For each light, the song time of the last color change made for the tune, and the colors it goes through.
+    @ObservationIgnored private var lastColorTimes: [UUID: Double] = [:]
+    @ObservationIgnored private var tuneColors: [UUID: [Int]] = [:]
     @ObservationIgnored private var microphoneStarted = 0.0
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -537,31 +538,50 @@ final class AppModel {
         let singers = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.followsTune).keys) : nil
         let turners = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.turnsWithNotes).keys) : nil
         let hasSingers = isGridOn ? singers?.isEmpty == false || turners?.isEmpty == false : section?.followsTune == true
-        var colors: [UUID: [Int]] = [:]
+        var colors: [UUID: [Int]] = [:], speeds: [UUID: KintaSpeed] = [:]
         if isGridOn {
-            for (light, look) in wornLooks ?? [:] { colors[light] = look.kintaColors }
-        } else if let set = section?.kintaColors {
-            for light in show.fixtures where light.profile.id == FixtureProfile.miniKinta.id { colors[light.id] = set }
+            for (light, look) in wornLooks ?? [:] { colors[light] = look.kintaColors; speeds[light] = look.kintaSpeed }
+        } else if let section {
+            for light in show.fixtures where light.profile.id == FixtureProfile.miniKinta.id {
+                colors[light.id] = section.kintaColors
+                speeds[light.id] = section.kintaSpeed
+            }
         }
         // A jump back starts over, but a tiny step back mustn't repeat a note.
         let noteStart = lastNoteCheck > time + 0.5 ? time - 0.1 : max(lastNoteCheck, time - 0.2)
-        if hasSingers, let note = song.analysis?.note(after: noteStart, upTo: time + 0.03) {
-            let isHigh = song.analysis?.isHigh(note) == true
-            edit { state in
-                state.show(note: note.pitch, on: singers, colors: colors)
-                state.turn(isHigh: isHigh, on: turners)
+        if hasSingers, let analysis = song.analysis {
+            let note = analysis.note(after: noteStart, upTo: time + 0.03)
+            let isNoteNear = analysis.note(after: time, upTo: time + ShowMaker.shortestChange) != nil
+            let usualWait = min(2.5, max(1.2, 240 / (song.bpm ?? 120)))
+            // Slower lights sit some notes out. No light is ever still: they glide between notes, and change
+            // color by themselves if the next note is a while away.
+            var changing = Set<UUID>(), stepping = Set<UUID>(), turning = Set<UUID>()
+            for light in show.fixtures.map(\.id) {
+                let speed = speeds[light]
+                // A new part's first color gets its time too. After a jump in the song, start over.
+                let since = time - lastColorTimes[light, default: -99]
+                if tuneColors[light] != colors[light] || since < -0.5 || since > 10 {
+                    tuneColors[light] = colors[light]
+                    lastColorTimes[light] = time
+                    if speed != nil { continue }
+                }
+                let held = time - lastColorTimes[light, default: time]
+                if note != nil {
+                    if held >= speed?.hold ?? 0 { changing.insert(light); lastColorTimes[light] = time }
+                    if speed != .slow || changing.contains(light) { turning.insert(light) }
+                } else if held >= speed?.longest ?? usualWait, !isNoteNear {
+                    stepping.insert(light)
+                    lastColorTimes[light] = time
+                }
             }
-            lastColorTime = time
-        }
-        if hasSingers, song.analysis != nil {
-            // Never still: glide between notes, and change color if the next one is a while away.
-            if abs(time - lastColorTime) > 10 { lastColorTime = time }
-            let wait = min(2.5, max(1.2, 240 / (song.bpm ?? 120)))
-            let isWaiting = time - lastColorTime >= wait && song.analysis?.note(after: time, upTo: time + ShowMaker.shortestChange) == nil
-            if isWaiting { lastColorTime = time }
+            let isHigh = note.map { analysis.isHigh($0) } ?? false
             edit { state in
-                state.glide(on: turners)
-                if isWaiting { state.nextColor(on: singers, colors: colors) }
+                if let note {
+                    state.show(note: note.pitch, on: singers.map(changing.intersection) ?? changing, colors: colors)
+                    state.turn(isHigh: isHigh, on: turners.map(turning.intersection) ?? turning, speeds: speeds)
+                }
+                state.glide(on: turners, speeds: speeds)
+                if !stepping.isEmpty { state.nextColor(on: singers.map(stepping.intersection) ?? stepping, colors: colors) }
             }
         }
         lastNoteCheck = lastNoteCheck > time + 0.5 ? time + 0.03 : max(lastNoteCheck, time + 0.03)

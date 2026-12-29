@@ -410,7 +410,7 @@ final class CoreTests: XCTestCase {
         }
         d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 0, "a dark Kinta stays dark")
         d.set([k.id], "dimmer", to: 1)
-        d.show(note: 0); let low = d.render()[0]![0]; XCTAssertEqual(low, 43, "blue")
+        d.set([k.id], "colorWheel", to: 13.0 / 255); d.show(note: 0); let low = d.render()[0]![0]; XCTAssertEqual(low, 43, "blue")
         d.show(note: 0); XCTAssertNotEqual(d.render()[0]![0], low, "a repeated note still shows")
         let colors = stride(from: 0.0, through: 1, by: 0.01).map { p -> UInt8 in d.set([k.id], "colorWheel", to: 243.0 / 255); d.show(note: p); return d.render()[0]![0] }
         XCTAssertEqual(Set(colors).count, 7); XCTAssertEqual(colors.filter { $0 == 28 }.count, 25, "a quarter of the notes are green")
@@ -623,13 +623,14 @@ final class CoreTests: XCTestCase {
     }
 
     func testEachPartHasItsOwnKintaColors() throws {
-        for count in 1...8 { for _ in 0..<50 {
-            let sets = KintaColor.sets(count, using: &random)
-            XCTAssertEqual(sets.count, count); XCTAssertEqual(Set(sets.flatMap { $0 }), Set(KintaColor.all.map(\.id)).intersection(sets.flatMap { $0 }))
-            if (1...5).contains(count) && count != 0 { XCTAssertEqual(Set(sets.flatMap { $0 }).count, 14, "every color is used with \(count) parts") }
-            XCTAssertEqual(Set(sets.prefix(6).compactMap(\.first)).count, min(6, count), "each starts differently")
-            for s in sets { XCTAssertEqual(Set(s).count, s.count); XCTAssertGreaterThanOrEqual(s.count, 4) }
-        } }
+        var everUsed = Set<Int>()
+        for _ in 0..<200 {
+            let kinds = ["Intro", "Verse", "Chorus", "Bridge", "Outro"], styles = KintaColor.styles(for: kinds, using: &random)
+            XCTAssertEqual(styles.map(\.colors.count), [2, 3, 5, 2, 2]); XCTAssertEqual(styles.map(\.speed), [.slow, .medium, .fast, .slow, .slow])
+            XCTAssertEqual(Set(styles.map { $0.colors[0] }).count, 5, "each starts differently")
+            for s in styles { XCTAssertEqual(Set(s.colors).count, s.colors.count); XCTAssertTrue(KintaColor.isValid(s.colors)); everUsed.formUnion(s.colors) }
+        }
+        XCTAssertEqual(everUsed.count, 14, "every color turns up"); XCTAssertEqual(KintaColor.styles(for: [], using: &random), [])
         func names(_ levels: [SongAnalysis.Level]) -> [String] {
             ShowMaker.partNames(SongAnalysis(parts: levels.enumerated().map { .init(start: Double($0.offset) * 30, level: $0.element) }, notes: [], end: 999))
         }
@@ -644,6 +645,7 @@ final class CoreTests: XCTestCase {
         let part = Dictionary(grouping: made.sections, by: \.name).mapValues { Set($0.map(\.kintaColors)) }
         XCTAssertEqual(part.count, 6); XCTAssertTrue(part.values.allSatisfy { $0.count == 1 }, "a chorus always has the chorus colors")
         XCTAssertEqual(Set(part.values).count, 6); XCTAssertEqual(part["End"], [nil])
+        XCTAssertEqual(made.sections.map(\.kintaSpeed), [.slow, .medium, .fast, .medium, .fast, .slow, .fast, .slow, nil])
         let other = ShowMaker.make(a, title: "Other", bpm: 120, show: show, idea: 0, random: &random)
         XCTAssertNotEqual(made.sections.map(\.kintaColors), other.sections.map(\.kintaColors), "songs differ")
 
@@ -652,7 +654,10 @@ final class CoreTests: XCTestCase {
         var looks = show.looks
         song.grid = SongGrid.from(song, show: show, length: 85, looks: &looks)
         func colors(_ t: Double) -> [Int]? { looks.first { $0.id == song.grid!.looks(at: t)[k.id] }?.kintaColors }
-        for s in made.sections where s.name != "End" { XCTAssertEqual(colors(s.start + 5), s.kintaColors) }
+        for s in made.sections where s.name != "End" {
+            XCTAssertEqual(colors(s.start + 5), s.kintaColors)
+            XCTAssertEqual(looks.first { $0.id == song.grid!.looks(at: s.start + 5)[k.id] }?.kintaSpeed, s.kintaSpeed)
+        }
         // On the lights: a verse goes through its whole set and nothing else.
         var d = desk(k, l); let verse = looks.first { $0.id == song.grid!.looks(at: 15)[k.id] }!, set = verse.kintaColors!
         d.wear(verse, on: k.id); let par = Array(d.render()[0]![16..<23])
@@ -665,7 +670,7 @@ final class CoreTests: XCTestCase {
         show.looks[0].kintaColors = [255]; XCTAssertThrowsError(try Show(backup: show.backupData()), "only real colors")
 
         // Shows from earlier versions play as they always did.
-        var plain = verse; plain.kintaColors = nil; d.wear(plain, on: k.id); d.show(note: 0); XCTAssertEqual(d.render()[0]![0], 43); d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 58)
+        var plain = verse; plain.kintaColors = nil; plain.kintaSpeed = nil; (plain.red, plain.green, plain.blue) = (1, 0, 0); d.wear(plain, on: k.id); d.show(note: 0); XCTAssertEqual(d.render()[0]![0], 43); d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 58)
     }
 
     func testSaysWhyTheLightsAreDark() {
@@ -717,6 +722,34 @@ final class CoreTests: XCTestCase {
         }
         let low = [0.1, 0.2, 0.1, 0.3, 0.1, 0.2, 0.3, 0.1], song = SongAnalysis(parts: [], notes: low.enumerated().map { .init(time: Double($0.offset), pitch: $0.element) }, end: 9)
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
+    }
+
+    func testKintaSpeedsMoveDifferently() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta)
+        func run(_ speed: KintaSpeed?) -> (turn: Int, glide: Int) {
+            var d = desk(k); d.wear(BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes), on: k.id)
+            let speeds = speed.map { [k.id: $0] } ?? [:], a = Int(d.render()[0]![2])
+            d.turn(isHigh: false, speeds: speeds); let b = Int(d.render()[0]![2]); d.wear(BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: "Stop"), on: k.id)
+            d.wear(BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes), on: k.id)
+            for _ in 0..<40 { d.glide(speeds: speeds); d.advance(by: 0.025) }
+            return (a - b, Int(d.render()[0]![2]) - a)
+        }
+        let slow = run(.slow), medium = run(.medium), fast = run(.fast), usual = run(nil)
+        XCTAssertGreaterThan(medium.turn, slow.turn + 8); XCTAssertGreaterThan(fast.turn, medium.turn + 8)
+        XCTAssertGreaterThan(medium.glide, slow.glide + 8); XCTAssertGreaterThan(fast.glide, medium.glide + 20)
+        XCTAssertEqual(usual.turn, 35, accuracy: 1); XCTAssertEqual(usual.glide, 31, accuracy: 2)
+    }
+
+    func testShowsMadeEarlierKeepTheirLooks() throws {
+        let k = Fixture(name: "Kinta", profile: .miniKinta)
+        var show = Show(); show.fixtures = [k]
+        var look = BlockLook(name: "Verse Kinta", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes, followsTune: true); look.kintaColors = [13, 208, 88]
+        var section = SongSection(name: "Verse", start: 0); section.kintaColors = [13, 208, 88]
+        var song = Song(title: "a", videoID: "abc_DEF-123"); song.replaceSections([section]); song.grid = SongGrid(); song.grid?.paint(look.id, on: k.id, from: 0, to: 9)
+        show.looks = [look]; show.songs = [song]; show.scenes = [LightScene(name: "mine", fadeSeconds: 1, look: [:])]
+        let data = try show.backupData()
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("kintaSpeed"), "the same file an earlier version saved")
+        let opened = try Show(backup: data); XCTAssertEqual(opened, show); XCTAssertNil(opened.looks[0].kintaSpeed); XCTAssertNil(opened.songs[0].sections[0].kintaSpeed)
     }
 
     func testKintaKeepsMovingBetweenNotes() {

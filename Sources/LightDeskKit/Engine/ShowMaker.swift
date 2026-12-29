@@ -105,11 +105,15 @@ public enum ShowMaker {
         let dark = scene("Dark", fade: 2) { _ in }
         let end = max(analysis.end, (sections.last?.start ?? 0) + 1)
         sections.append(SongSection(name: "End", start: end, sceneID: dark))
-        // Every kind of part has its own colors on the Kinta.
+        // Every kind of part has its own colors and speed on the Kinta.
         var kinds: [String] = []
         for name in names where !kinds.contains(name) { kinds.append(name) }
-        let sets = KintaColor.sets(kinds.count, using: &random)
-        for i in sections.indices where sections[i].followsTune == true { sections[i].kintaColors = kinds.firstIndex(of: sections[i].name).map { sets[$0] } }
+        let styles = KintaColor.styles(for: kinds, using: &random)
+        for i in sections.indices where sections[i].followsTune == true {
+            guard let kind = kinds.firstIndex(of: sections[i].name) else { continue }
+            sections[i].kintaColors = styles[kind].colors
+            sections[i].kintaSpeed = styles[kind].speed
+        }
         return (sections, scenes)
     }
 
@@ -168,14 +172,14 @@ extension ControlState {
 
     /// Turns lights one way for a high note and the other way for a low one. Each step covers part of the
     /// way that's left, so there's always room for another. Lights that are stopped or spinning are left alone.
-    public mutating func turn(isHigh: Bool, on lights: Set<UUID>? = nil) {
+    public mutating func turn(isHigh: Bool, on lights: Set<UUID>? = nil, speeds: [UUID: KintaSpeed] = [:]) {
         for f in show.fixtures where lights?.contains(f.id) != false && f.profile.canTurn {
             guard let channel = f.profile.spinChannel else { continue }
             let now = value(f.id, channel.key), places = FixtureProfile.places
             guard places.contains(now) else { continue }
             glides[f.id]?.isUp = isHigh
             let end = isHigh ? places.upperBound : places.lowerBound
-            set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * 0.55)))
+            set([f.id], channel.key, to: min(places.upperBound, max(places.lowerBound, now + (end - now) * (speeds[f.id]?.turn ?? 0.55))))
         }
     }
 

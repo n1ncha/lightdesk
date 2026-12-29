@@ -13,6 +13,7 @@ public struct SongSection: Codable, Equatable, Identifiable, Sendable {
     public var followsTune: Bool?
     /// The Mini Kinta colors those notes go through, or nil for the usual ones.
     public var kintaColors: [Int]?
+    public var kintaSpeed: KintaSpeed?
 
     public init(id: UUID = UUID(), name: String, start: Double, sceneID: UUID? = nil, trick: EffectKind? = nil) {
         self.id = id; self.name = name; self.start = start; self.sceneID = sceneID; self.trick = trick

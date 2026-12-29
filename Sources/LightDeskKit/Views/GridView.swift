@@ -382,6 +382,15 @@ private struct LookSheet: View {
                         Text("High notes turn the Kinta one way, and low notes turn it back. It keeps gliding in between.").font(.footnote).foregroundStyle(.secondary)
                     }
                     if model.canFollowTune || look.followsTune { Toggle("Notes change the Kinta's color", isOn: $look.followsTune) }
+                    if look.followsTune || look.turnsWithNotes {
+                        Text("Kinta speed").font(.headline)
+                        Picker("Kinta speed", selection: $look.kintaSpeed) {
+                            ForEach(KintaSpeed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Optional($0)) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text("Slow holds each color for a while. Fast changes on every note and turns further.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if !isNew {
                         Button("Delete look", role: .destructive) { model.deleteLook(look.id); dismiss() }
                             .buttonStyle(.bordered)
