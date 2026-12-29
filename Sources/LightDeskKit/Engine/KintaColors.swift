@@ -147,6 +147,28 @@ extension Song {
 }
 
 extension BlockLook {
+    /// The colors that one light really makes with this look, in order. Each is a list of the LEDs that are on.
+    /// Empty means it's off. Without notes to follow, a light holds its first color.
+    public func colors(on light: Fixture, hasNotes: Bool) -> [[[Double]]] {
+        if keepsOff(light.id) { return [] }
+        let own = [[red, green, blue]]
+        if light.profile.hasColor {
+            guard motion == .rainbow else { return [own] }
+            return (0..<6).map { i in let c = ColorMath.rgb(hue: Double(i) / 6, saturation: 1); return [[c.r, c.g, c.b]] }
+        }
+        guard let channel = light.profile.colorChoices else { return [own] }
+        let isKinta = light.profile.id == FixtureProfile.miniKinta.id, changes = followsTune && hasNotes
+        func leds(_ option: ChannelOption) -> [[Double]] {
+            (isKinta ? KintaColor.all.first { $0.id == Int(option.byte) }?.parts : nil) ?? [option.rgb ?? own[0]]
+        }
+        if isKinta, let kintaColors {
+            let all = kintaColors.compactMap { id in KintaColor.all.first { $0.id == id }?.parts }
+            return changes ? all : Array(all.prefix(1))
+        }
+        if changes { return (channel.options ?? []).filter { $0.rgb?.count == 3 }.map(leds) }
+        return channel.closest(r: red, g: green, b: blue).map { [leds($0)] } ?? [own]
+    }
+
     /// Its color on one light.
     public func rgb(on light: Fixture?) -> [Double] {
         if light?.profile.id == FixtureProfile.miniKinta.id, let first = kintaColors?.first,

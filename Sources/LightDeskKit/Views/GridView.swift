@@ -3,10 +3,38 @@ import SwiftUI
 extension BlockLook {
     var color: Color { Color(red: red, green: green, blue: blue) }
 
-    /// How it looks on one light, since the Kinta can have a color of its own.
-    func shown(on light: Fixture?) -> (color: Color, isPale: Bool) {
-        let c = rgb(on: light)
-        return (Color(red: c[0], green: c[1], blue: c[2]), c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1 > 0.55)
+    /// Whether black text is easier to read on it.
+    static func isPale(_ c: [Double]) -> Bool { c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1 > 0.55 }
+}
+
+/// A row for each light, with every color it goes through side by side. Two LEDs at once are one above the other.
+struct LightColors: View {
+    let rows: [[[[Double]]]]
+
+    var body: some View {
+        VStack(spacing: 1) {
+            ForEach(0..<rows.count, id: \.self) { r in
+                HStack(spacing: 0) {
+                    if rows[r].isEmpty { Color.black }
+                    ForEach(0..<rows[r].count, id: \.self) { i in leds(rows[r][i]) }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func leds(_ parts: [[Double]]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(0..<parts.count, id: \.self) { i in Color(red: parts[i][0], green: parts[i][1], blue: parts[i][2]) }
+        }
+    }
+}
+
+extension AppModel {
+    /// What each of these lights really does with a look in this song.
+    func lightColors(_ look: BlockLook, on lights: [UUID]? = nil) -> [[[[Double]]]] {
+        let hasNotes = canFollowTune
+        return show.fixtures.filter { lights?.contains($0.id) != false }.map { look.colors(on: $0, hasNotes: hasNotes) }
     }
 }
 
@@ -134,18 +162,14 @@ struct GridPanel: View {
     }
 
     private var palette: some View {
-        let kinta = model.show.fixtures.first { $0.profile.id == FixtureProfile.miniKinta.id }
-        return HStack {
+        HStack {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(model.show.looks) { item in
                         Button { lookID = item.id; tool = .draw } label: {
                             HStack(spacing: 8) {
-                                HStack(spacing: 0) {
-                                    item.color
-                                    if item.kintaColors != nil { item.shown(on: kinta).color }
-                                }
-                                .frame(width: 24, height: 24)
+                                LightColors(rows: model.lightColors(item))
+                                .frame(width: 36, height: 30)
                                 .clipShape(RoundedRectangle(cornerRadius: 5))
                                 Text(item.name).font(.callout).lineLimit(1)
                             }
@@ -379,12 +403,30 @@ struct GridTracks: View {
 
     private func draw(_ context: GraphicsContext, _ look: BlockLook?, from: CGFloat, to: CGFloat, track: Int, height: CGFloat) {
         guard let look else { return }
-        let shown = look.shown(on: model.show.fixtures.indices.contains(track) ? model.show.fixtures[track] : nil)
+        guard model.show.fixtures.indices.contains(track) else { return }
+        let light = model.show.fixtures[track], colors = look.colors(on: light, hasNotes: model.canFollowTune)
+        guard let first = colors.first?.first else { return }
         let box = CGRect(x: from + 1, y: CGFloat(track) * height + 3, width: max(2, to - from - 2), height: max(2, height - 6))
-        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(shown.color.opacity(0.35 + look.level * 0.55)))
+        // Lights with fixed colors can't be dimmed.
+        let strength = light.profile.hasColor ? 0.35 + look.level * 0.55 : 0.9
+        let isPlain = colors.count == 1 && colors[0].count == 1
+        var inside = context
+        inside.clip(to: Path(roundedRect: box, cornerRadius: 5))
+        // A very short block only has room for the first few colors.
+        let shown = colors.prefix(max(1, Int(box.width / 3))), wide = box.width / CGFloat(shown.count)
+        for (i, leds) in shown.enumerated() {
+            let tall = box.height / CGFloat(leds.count)
+            for (j, c) in leds.enumerated() {
+                let place = CGRect(x: box.minX + CGFloat(i) * wide, y: box.minY + CGFloat(j) * tall, width: wide, height: tall)
+                inside.fill(Path(place), with: .color(Color(red: c[0], green: c[1], blue: c[2]).opacity(strength)))
+            }
+        }
         guard box.width > 44, box.height > 22 else { return }
         let label = CGRect(x: box.minX + 6, y: box.minY + 4, width: box.width - 10, height: 18)
-        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(shown.isPale ? Color.black : Color.white), in: label)
+        if !isPlain {
+            inside.fill(Path(CGRect(x: box.minX, y: box.minY, width: box.width, height: 22)), with: .color(Color.black.opacity(0.6)))
+        }
+        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(isPlain && BlockLook.isPale(first) ? Color.black : Color.white), in: label)
     }
 }
 
@@ -432,7 +474,12 @@ private struct LookSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("Name", text: $look.name).font(.title3)
+                    HStack {
+                        TextField("Name", text: $look.name).font(.title3)
+                        LightColors(rows: model.lightColors(look))
+                            .frame(width: 72, height: 45)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
                     lightSwitches
                     colors
                     Fader(label: "Bright", value: look.level) { look.level = max(0.05, $0) }
@@ -534,11 +581,22 @@ private struct LookSheet: View {
     }
 
     /// The Kinta's own colors and mixes, by name. It holds one, or goes through several with the notes.
+    /// What the Kinta makes of the main color, since it only has 14.
+    private var closest: [[Double]] {
+        var plain = look
+        plain.kintaColors = nil
+        plain.offLights = nil
+        let kinta = model.show.fixtures.first { $0.profile.id == FixtureProfile.miniKinta.id }
+        let colors = kinta.map { plain.colors(on: $0, hasNotes: model.canFollowTune) } ?? []
+        // Several are shown side by side, one LED color each.
+        return colors.count > 1 ? colors.map { $0[0] } : colors.first ?? [[look.red, look.green, look.blue]]
+    }
+
     private var kintaColors: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Kinta color").font(.headline)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                kintaButton(look.followsTune ? "Usual colors" : "Same as above", [[look.red, look.green, look.blue]], isOn: look.kintaColors == nil) {
+                kintaButton(look.followsTune ? "Usual colors" : "Closest to above", closest, isOn: look.kintaColors == nil) {
                     look.kintaColors = nil
                 }
                 ForEach(KintaColor.all) { color in

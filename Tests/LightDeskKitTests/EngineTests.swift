@@ -725,6 +725,30 @@ final class CoreTests: XCTestCase {
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
     }
 
+    func testShownColorsAreTheRealOnes() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
+        func sent(_ look: BlockLook) -> Int { var d = desk(k, l); d.wear(look, on: k.id); return Int(d.render()[0]![0]) }
+        func parts(_ id: Int) -> [[Double]] { KintaColor.all.first { $0.id == id }!.parts }
+        // Any main color: what's drawn is what the Kinta is told to do.
+        for r in [0, 0.35, 0.6, 1.0] { for g in [0, 0.35, 0.6, 1.0] { for b in [0, 0.35, 0.6, 1.0] {
+            let look = BlockLook(name: "x", red: r, green: g, blue: b)
+            XCTAssertEqual(look.colors(on: k, hasNotes: true), [parts(sent(look))]); XCTAssertEqual(look.colors(on: l, hasNotes: true), [[[r, g, b]]])
+        } } }
+        for color in KintaColor.all { var look = BlockLook(name: "x", red: 1, green: 0, blue: 0); look.kintaColors = [color.id]
+            XCTAssertEqual(look.colors(on: k, hasNotes: true), [parts(sent(look))]) }
+        var chase = BlockLook(name: "c", red: 1, green: 0, blue: 0, followsTune: true); chase.kintaColors = [43, 13, 73]
+        XCTAssertEqual(chase.colors(on: k, hasNotes: true), [43, 13, 73].map(parts)); XCTAssertEqual(chase.colors(on: k, hasNotes: false), [parts(43)], "nothing to follow")
+        var d = desk(k, l); d.wear(chase, on: k.id); var seen: [[[Double]]] = []
+        for _ in 0..<3 { seen.append(parts(Int(d.render()[0]![0]))); d.nextColor(on: [k.id], colors: [k.id: [43, 13, 73]]) }
+        XCTAssertEqual(seen, chase.colors(on: k, hasNotes: true), "the same order")
+        // Without colors of its own, it can show any of the usual ones, and no others.
+        chase.kintaColors = nil; let usual = chase.colors(on: k, hasNotes: true); d.wear(chase, on: k.id); var used = Set<[[Double]]>()
+        for i in 0..<200 { d.show(note: Double(i * 37 % 100) / 100, on: [k.id]); used.insert(parts(Int(d.render()[0]![0]))) }
+        XCTAssertEqual(used, Set(usual))
+        chase.offLights = [k.id]; XCTAssertEqual(chase.colors(on: k, hasNotes: true), []); XCTAssertEqual(chase.colors(on: l, hasNotes: true).count, 1)
+        XCTAssertEqual(BlockLook.starters.last!.colors(on: l, hasNotes: true).count, 6, "a rainbow"); XCTAssertEqual(BlockLook.starters.last!.colors(on: k, hasNotes: true).count, 1, "the Kinta can't")
+    }
+
     func testALookCanSayWhichLightsAreOn() throws {
         let lights = [UUID(), UUID(), UUID()], old = UUID()
         for combination in 0..<8 {

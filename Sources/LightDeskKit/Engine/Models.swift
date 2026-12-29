@@ -41,6 +41,15 @@ public struct ChannelOption: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct ProfileChannel: Codable, Equatable, Hashable, Sendable {
+    /// The fixed color that's closest to one.
+    func closest(r: Double, g: Double, b: Double) -> ChannelOption? {
+        func distance(_ o: ChannelOption) -> Double {
+            guard let c = o.rgb, c.count == 3 else { return .infinity }
+            return pow(c[0] - r, 2) + pow(c[1] - g, 2) + pow(c[2] - b, 2)
+        }
+        return options?.min { distance($0) < distance($1) }
+    }
+
     public var attribute: Attribute
     /// Name shown for `.other` channels; also what tells them apart.
     public var name: String

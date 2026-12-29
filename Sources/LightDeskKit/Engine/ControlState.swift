@@ -62,11 +62,7 @@ public struct ControlState: Sendable {
         // Lights with fixed colors take the closest one they have.
         for id in ids {
             guard let channel = fixture(id)?.profile.colorChoices else { continue }
-            func distance(_ o: ChannelOption) -> Double {
-                guard let c = o.rgb, c.count == 3 else { return .infinity }
-                return pow(c[0] - r, 2) + pow(c[1] - g, 2) + pow(c[2] - b, 2)
-            }
-            if let best = channel.options?.min(by: { distance($0) < distance($1) }) {
+            if let best = channel.closest(r: r, g: g, b: b) {
                 set([id], channel.key, to: best.value)
             }
         }

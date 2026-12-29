@@ -130,10 +130,9 @@ struct PadsPanel: View {
     private func padRow(_ name: String, _ row: String, _ lights: [UUID], _ looks: [BlockLook], _ count: Int) -> some View {
         HStack(spacing: 6) {
             Text(name).font(.callout.bold()).lineLimit(2).frame(width: Self.nameWidth - 6, alignment: .leading)
-            Pad(id: row + "off", name: "Off", color: Color.black, isPale: false, action: .off, lights: lights)
+            Pad(id: row + "off", name: "Off", colors: [[]], action: .off, lights: lights)
             ForEach(looks) { look in
-                let shown = look.shown(on: lights.count == 1 ? model.show.fixtures.first { $0.id == lights[0] } : nil)
-                Pad(id: row + look.id.uuidString, name: look.name, color: shown.color, isPale: shown.isPale, action: .look(look.id), lights: lights)
+                Pad(id: row + look.id.uuidString, name: look.name, colors: model.lightColors(look, on: lights), action: .look(look.id), lights: lights)
             }
             // Keeps pads the same size on a page that isn't full.
             ForEach(0..<max(0, count - looks.count), id: \.self) { _ in Color.clear }
@@ -161,8 +160,8 @@ private struct Pad: View {
     @Environment(AppModel.self) private var model
     let id: String
     let name: String
-    let color: Color
-    let isPale: Bool
+    /// For each light, the colors it goes through.
+    let colors: [[[[Double]]]]
     let action: PadAction
     let lights: [UUID]
     /// Goes back to false even if the iPad interrupts the touch, so a pad can't get stuck.
@@ -170,9 +169,12 @@ private struct Pad: View {
 
     var body: some View {
         let isDown = model.isDown(id)
-        RoundedRectangle(cornerRadius: 10)
-            .fill(color.opacity(isDown ? 1 : 0.45))
-            .overlay(Text(name).font(.caption.bold()).foregroundStyle(isPale && isDown ? Color.black : Color.white).lineLimit(2).padding(4))
+        LightColors(rows: colors)
+            .opacity(isDown ? 1 : 0.45)
+            .background(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(Text(name).font(.caption.bold()).foregroundStyle(Color.white).lineLimit(2)
+                .padding(4).background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isDown ? Color.white : Color.white.opacity(0.25), lineWidth: isDown ? 4 : 1))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).updating($isTouched) { _, touched, _ in touched = true })
