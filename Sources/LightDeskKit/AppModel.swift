@@ -120,6 +120,8 @@ final class AppModel {
     /// For each light, the song time of the last color change made for the tune, and the colors it goes through.
     @ObservationIgnored private var lastColorTimes: [UUID: Double] = [:]
     @ObservationIgnored private var tuneColors: [UUID: [Int]] = [:]
+    /// When each light began the part it's in.
+    @ObservationIgnored private var tuneStarts: [UUID: Double] = [:]
     @ObservationIgnored private var microphoneStarted = 0.0
     @ObservationIgnored private var refreshTimer: Timer?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -555,20 +557,27 @@ final class AppModel {
             let usualWait = min(2.5, max(1.2, 240 / (song.bpm ?? 120)))
             // Slower lights sit some notes out. No light is ever still: they glide between notes, and change
             // color by themselves if the next note is a while away.
-            var changing = Set<UUID>(), stepping = Set<UUID>(), turning = Set<UUID>()
+            var changing = Set<UUID>(), stepping = Set<UUID>(), blinking = Set<UUID>(), turning = Set<UUID>()
             for light in show.fixtures.map(\.id) {
                 let speed = speeds[light]
                 // A new part's first color gets its time too. After a jump in the song, start over.
                 let since = time - lastColorTimes[light, default: -99]
                 if tuneColors[light] != colors[light] || since < -0.5 || since > 10 {
                     tuneColors[light] = colors[light]
+                    tuneStarts[light] = time
                     lastColorTimes[light] = time
                     if speed != nil { continue }
                 }
                 let held = time - lastColorTimes[light, default: time]
                 if speed == .wild {
                     // A steady chase, whatever the notes do. They still swing it around.
-                    if held >= KintaSpeed.wild.longest { stepping.insert(light); lastColorTimes[light] = time }
+                    if held >= KintaSpeed.wild.longest {
+                        stepping.insert(light)
+                        lastColorTimes[light] = time
+                        // Each blink goes with a new color, so it never flashes more often than the chase.
+                        if KintaSpeed.isBurst(time - tuneStarts[light, default: time]), singers?.contains(light) != false,
+                           colors[light] != nil { blinking.insert(light) }
+                    }
                     if note != nil { turning.insert(light) }
                     continue
                 }
@@ -587,6 +596,7 @@ final class AppModel {
                     state.turn(isHigh: isHigh, on: turners.map(turning.intersection) ?? turning, speeds: speeds)
                 }
                 state.glide(on: turners, speeds: speeds)
+                state.blink(on: blinking)
                 if !stepping.isEmpty { state.nextColor(on: singers.map(stepping.intersection) ?? stepping, colors: colors) }
             }
         }

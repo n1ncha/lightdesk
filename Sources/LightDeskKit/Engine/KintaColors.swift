@@ -107,6 +107,11 @@ public enum KintaSpeed: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension KintaSpeed {
+    /// Wild has a burst of blinks when it starts, and then every so often.
+    static func isBurst(_ seconds: Double) -> Bool { seconds >= 0 && seconds.truncatingRemainder(dividingBy: 8) < 2 }
+}
+
 struct KintaStyle: Equatable, Sendable {
     var colors: [Int]
     var speed: KintaSpeed

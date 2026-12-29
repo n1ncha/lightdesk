@@ -12,6 +12,9 @@ public struct ControlState: Sendable {
     /// Lights gliding between notes: which way, and for how much longer unless `glide` is called again.
     struct Glide: Sendable { var isUp: Bool, left: Double, seconds: Double }
     var glides: [UUID: Glide] = [:]
+    /// Seconds since each light's last blink began.
+    private var blinks: [UUID: Double] = [:]
+    static let blinkSeconds = 0.14
     public var master = 1.0
     public var blackout = false
     /// Raw channel overrides: universe -> channel (from 1) -> value.
@@ -270,6 +273,7 @@ public struct ControlState: Sendable {
             }
             if fades[id]?.isEmpty == true { fades[id] = nil }
         }
+        for (id, age) in blinks { blinks[id] = age + dt < ShowMaker.shortestChange ? age + dt : nil }
         for (id, var glide) in glides {
             glide.left -= dt
             glides[id] = glide.left > 0 ? glide : nil
@@ -281,6 +285,12 @@ public struct ControlState: Sendable {
             if !places.contains(next) { glides[id]?.isUp.toggle() }
             live[id]?[key] = min(places.upperBound, max(places.lowerBound, next))
         }
+    }
+
+    /// Turns lights off for a moment, like a strobe. Asking again too soon does nothing, because more than
+    /// three flashes a second can be dangerous.
+    public mutating func blink(on lights: Set<UUID>) {
+        for id in lights where blinks[id] == nil && fixture(id) != nil { blinks[id] = 0 }
     }
 
     /// How long a glide takes from one end to the other.
@@ -301,6 +311,7 @@ public struct ControlState: Sendable {
             guard let i = effect.fixtureIDs.firstIndex(of: fixture.id) else { continue }
             applyEffect(effect, index: i, to: &v)
         }
+        if let age = blinks[fixture.id], age < Self.blinkSeconds { v[Attribute.dimmer.rawValue] = 0 }
         return v
     }
 

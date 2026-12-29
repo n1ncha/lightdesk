@@ -751,6 +751,21 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testBlinksAreShortAndNeverQuick() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
+        var d = desk(k, l); d.wear(BlockLook(name: "n", red: 1, green: 0, blue: 0, spin: BlockLook.turnsWithNotes), on: k.id); d.wear(BlockLook(name: "p", red: 1, green: 0, blue: 0), on: l.id)
+        let par = Array(d.render()[0]![16..<23]), place = d.render()[0]![2]
+        d.blink(on: [k.id]); XCTAssertEqual(d.render()[0]![0], 0); XCTAssertEqual(d.render()[0]![1], 0, "the light's own strobe stays off")
+        XCTAssertEqual(d.render()[0]![2], place, "it keeps its place"); XCTAssertEqual(Array(d.render()[0]![16..<23]), par, "the pars don't blink")
+        for _ in 0..<8 { d.advance(by: 0.025) }; XCTAssertEqual(d.render()[0]![0], 13, "back by itself")
+        for _ in 0..<20 { d.advance(by: 0.025) }
+        // Even when asked all the time.
+        var starts: [Double] = [], was = false
+        for i in 0..<400 { d.blink(on: [k.id]); let dark = d.render()[0]![0] == 0; if dark && !was { starts.append(Double(i) * 0.025) }; was = dark; d.advance(by: 0.025) }
+        XCTAssertGreaterThan(starts.count, 20); XCTAssertGreaterThan(zip(starts, starts.dropFirst()).map { $1 - $0 }.min()!, 0.34, "under three a second")
+        XCTAssertEqual([0.0, 1.9, 2.1, 7.9, 8.1, -1].map(KintaSpeed.isBurst), [true, true, false, false, true, false])
+    }
+
     func testKintaSpeedsMoveDifferently() {
         let k = Fixture(name: "Kinta", profile: .miniKinta)
         func run(_ speed: KintaSpeed?) -> (turn: Int, glide: Int) {

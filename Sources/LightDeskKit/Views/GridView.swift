@@ -388,7 +388,7 @@ private struct LookSheet: View {
                             ForEach(KintaSpeed.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Optional($0)) }
                         }
                         .pickerStyle(.segmented)
-                        Text("Slow holds each color for a while. Fast changes on every note and turns further. Wild chases through the colors without waiting for notes.")
+                        Text("Slow holds each color for a while. Fast changes on every note and turns further. Wild chases through the colors without waiting for notes, with short bursts of blinks.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if !isNew {
