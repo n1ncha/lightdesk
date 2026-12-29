@@ -668,6 +668,22 @@ final class CoreTests: XCTestCase {
         var plain = verse; plain.kintaColors = nil; d.wear(plain, on: k.id); d.show(note: 0); XCTAssertEqual(d.render()[0]![0], 43); d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 58)
     }
 
+    func testALookCanHoldAnyKintaColor() {
+        let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
+        var d = desk(k, l), look = BlockLook(name: "x", red: 0, green: 0, blue: 1)
+        d.wear(look, on: k.id); XCTAssertEqual(d.render()[0]![0], 43, "the main color until he picks one")
+        for color in KintaColor.all {
+            look.tapKintaColor(color.id); XCTAssertEqual(look.kintaColors, [color.id], "one at a time")
+            d.wear(look, on: k.id); d.wear(look, on: l.id)
+            XCTAssertEqual(Int(d.render()[0]![0]), color.id); XCTAssertEqual(d.render()[0]![1], 0, "no strobe")
+            XCTAssertEqual(Array(d.render()[0]![17..<20]), [0, 0, 255], "the pars keep the main color")
+            XCTAssertEqual(look.rgb(on: k), color.rgb); XCTAssertEqual(look.rgb(on: l), [0, 0, 1]); XCTAssertEqual(look.rgb(on: nil), [0, 0, 1])
+        }
+        look.tapKintaColor(208); XCTAssertNil(look.kintaColors, "tapping again takes it away")
+        look.followsTune = true; look.tapKintaColor(103); look.tapKintaColor(73); XCTAssertEqual(look.kintaColors, [103, 73])
+        look.tapKintaColor(103); XCTAssertEqual(look.kintaColors, [73])
+    }
+
     func testNotesTurnTheKinta() {
         let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
         var d = desk(k, l)

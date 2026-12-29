@@ -72,6 +72,20 @@ public struct KintaColor: Identifiable, Equatable, Sendable {
 }
 
 extension BlockLook {
+    /// Its color on one light.
+    public func rgb(on light: Fixture?) -> [Double] {
+        if light?.profile.id == FixtureProfile.miniKinta.id, let first = kintaColors?.first,
+           let color = KintaColor.all.first(where: { $0.id == first }) { return color.rgb }
+        return [red, green, blue]
+    }
+
+    /// Picks a color for the Kinta. With the notes, he can have several.
+    public mutating func tapKintaColor(_ color: Int) {
+        var new = kintaColors ?? []
+        if let i = new.firstIndex(of: color) { new.remove(at: i) } else if followsTune { new.append(color) } else { new = [color] }
+        kintaColors = new.isEmpty ? nil : new
+    }
+
     /// The block is drawn in the first color.
     public mutating func setKintaColors(_ colors: [Int]?) {
         kintaColors = colors

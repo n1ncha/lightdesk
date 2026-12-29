@@ -132,8 +132,8 @@ struct PadsPanel: View {
             Text(name).font(.callout.bold()).lineLimit(2).frame(width: Self.nameWidth - 6, alignment: .leading)
             Pad(id: row + "off", name: "Off", color: Color.black, isPale: false, action: .off, lights: lights)
             ForEach(looks) { look in
-                Pad(id: row + look.id.uuidString, name: look.name, color: look.color,
-                    isPale: look.red * 0.3 + look.green * 0.6 + look.blue * 0.1 > 0.55, action: .look(look.id), lights: lights)
+                let shown = look.shown(on: lights.count == 1 ? model.show.fixtures.first { $0.id == lights[0] } : nil)
+                Pad(id: row + look.id.uuidString, name: look.name, color: shown.color, isPale: shown.isPale, action: .look(look.id), lights: lights)
             }
             // Keeps pads the same size on a page that isn't full.
             ForEach(0..<max(0, count - looks.count), id: \.self) { _ in Color.clear }

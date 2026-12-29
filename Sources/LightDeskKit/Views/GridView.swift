@@ -2,6 +2,12 @@ import SwiftUI
 
 extension BlockLook {
     var color: Color { Color(red: red, green: green, blue: blue) }
+
+    /// How it looks on one light, since the Kinta can have a color of its own.
+    func shown(on light: Fixture?) -> (color: Color, isPale: Bool) {
+        let c = rgb(on: light)
+        return (Color(red: c[0], green: c[1], blue: c[2]), c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1 > 0.55)
+    }
 }
 
 /// A song as a grid. Each light has a track, time runs to the right, and an empty place means the light is off.
@@ -103,13 +109,19 @@ struct GridPanel: View {
     }
 
     private var palette: some View {
-        HStack {
+        let kinta = model.show.fixtures.first { $0.profile.id == FixtureProfile.miniKinta.id }
+        return HStack {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(model.show.looks) { item in
                         Button { lookID = item.id; isErasing = false } label: {
                             HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 5).fill(item.color).frame(width: 24, height: 24)
+                                HStack(spacing: 0) {
+                                    item.color
+                                    if item.kintaColors != nil { item.shown(on: kinta).color }
+                                }
+                                .frame(width: 24, height: 24)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
                                 Text(item.name).font(.callout).lineLimit(1)
                             }
                             .padding(8)
@@ -297,12 +309,12 @@ struct GridTracks: View {
 
     private func draw(_ context: GraphicsContext, _ look: BlockLook?, from: CGFloat, to: CGFloat, track: Int, height: CGFloat) {
         guard let look else { return }
+        let shown = look.shown(on: model.show.fixtures.indices.contains(track) ? model.show.fixtures[track] : nil)
         let box = CGRect(x: from + 1, y: CGFloat(track) * height + 3, width: max(2, to - from - 2), height: max(2, height - 6))
-        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(look.color.opacity(0.35 + look.level * 0.55)))
+        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(shown.color.opacity(0.35 + look.level * 0.55)))
         guard box.width > 44, box.height > 22 else { return }
-        let isPale = look.red * 0.3 + look.green * 0.6 + look.blue * 0.1 > 0.55
         let label = CGRect(x: box.minX + 6, y: box.minY + 4, width: box.width - 10, height: 18)
-        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(isPale ? Color.black : Color.white), in: label)
+        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(shown.isPale ? Color.black : Color.white), in: label)
     }
 }
 
@@ -359,6 +371,7 @@ private struct LookSheet: View {
                     .pickerStyle(.segmented)
                     Text("Beat, Slow and Rainbow work on the pars. The Kinta can't fade, so draw short blocks to make it blink.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    if model.show.fixtures.contains(where: { $0.profile.id == FixtureProfile.miniKinta.id }) { kintaColors }
                     Text("Kinta spin").font(.headline)
                     Picker("Kinta spin", selection: $look.spin) {
                         ForEach(["Stop", "Slow", "Medium", "Fast"], id: \.self) { Text($0).tag($0) }
@@ -369,7 +382,6 @@ private struct LookSheet: View {
                         Text("High notes turn the Kinta one way, and low notes turn it back. It keeps gliding in between.").font(.footnote).foregroundStyle(.secondary)
                     }
                     if model.canFollowTune || look.followsTune { Toggle("Notes change the Kinta's color", isOn: $look.followsTune) }
-                    if look.followsTune { kintaColors }
                     if !isNew {
                         Button("Delete look", role: .destructive) { model.deleteLook(look.id); dismiss() }
                             .buttonStyle(.bordered)
@@ -395,39 +407,45 @@ private struct LookSheet: View {
         }
         .onAppear { model.tryLook(look) }
         .onChange(of: look) { model.tryLook(look) }
+        .onChange(of: look.followsTune) {
+            // Without the notes it holds one color.
+            if !look.followsTune, let first = look.kintaColors?.first { look.kintaColors = [first] }
+        }
     }
 
-    /// Which of the Kinta's colors the notes go through.
+    /// The Kinta's own colors and mixes, by name. It holds one, or goes through several with the notes.
     private var kintaColors: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Kinta colors").font(.headline)
+            Text("Kinta color").font(.headline)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                kintaButton(look.followsTune ? "Usual colors" : "Same as above", [[look.red, look.green, look.blue]], isOn: look.kintaColors == nil) {
+                    look.kintaColors = nil
+                }
                 ForEach(KintaColor.all) { color in
-                    let isOn = look.kintaColors?.contains(color.id) == true
-                    Button { toggle(color.id) } label: {
-                        HStack(spacing: 0) {
-                            ForEach(0..<color.parts.count, id: \.self) { i in
-                                Color(red: color.parts[i][0], green: color.parts[i][1], blue: color.parts[i][2])
-                            }
-                        }
-                        .frame(height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .opacity(isOn ? 1 : 0.35)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOn ? Color.orange : Color.clear, lineWidth: 4))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isOn ? "\(color.name), on" : "\(color.name), off")
+                    kintaButton(color.name, color.parts, isOn: look.kintaColors?.contains(color.id) == true) { look.tapKintaColor(color.id) }
                 }
             }
-            Text("Tap the colors to use, in the order you want them. With none, the app picks from the usual ones.")
+            Text(look.followsTune ? "Tap as many as you like. The Kinta goes to the next one with each note, in the order you tapped them."
+                 : "Tap a color for the Kinta. The pars keep the color at the top.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    private func toggle(_ color: Int) {
-        var new = look.kintaColors ?? []
-        if let i = new.firstIndex(of: color) { new.remove(at: i) } else { new.append(color) }
-        look.setKintaColors(new.isEmpty ? nil : new)
+    private func kintaButton(_ name: String, _ parts: [[Double]], isOn: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                HStack(spacing: 0) {
+                    ForEach(0..<parts.count, id: \.self) { i in Color(red: parts[i][0], green: parts[i][1], blue: parts[i][2]) }
+                }
+                .frame(height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOn ? Color.orange : Color.clear, lineWidth: 4))
+                Text(name).font(.caption).lineLimit(2).foregroundStyle(isOn ? Color.orange : Color.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .top)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isOn ? "\(name), on" : "\(name), off")
     }
 
     private var colors: some View {

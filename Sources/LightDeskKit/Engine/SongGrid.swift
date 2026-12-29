@@ -17,7 +17,8 @@ public struct BlockLook: Codable, Equatable, Identifiable, Sendable {
     public var spin: String
     /// Lights with fixed colors change with the notes of the tune.
     public var followsTune: Bool
-    /// The Mini Kinta colors those notes go through, or nil for the usual ones.
+    /// The Mini Kinta's own colors. It holds the first, or goes through them all with the notes.
+    /// Nil means the look's main color, or the usual ones for notes.
     public var kintaColors: [Int]?
 
     public init(id: UUID = UUID(), name: String, red: Double, green: Double, blue: Double, level: Double = 1,

@@ -207,7 +207,7 @@ public struct ControlState: Sendable {
         set([id], Attribute.dimmer.rawValue, to: look?.level ?? 0)
         guard let look else { return }
         setColor([id], r: look.red, g: look.green, b: look.blue)
-        if look.followsTune, let first = look.kintaColors?.first, let light = fixture(id) { setKinta(light, first) }
+        if let first = look.kintaColors?.first, let light = fixture(id) { setKinta(light, first) }
         if look.turnsWithNotes, profile.canTurn, let spin = profile.spinChannel {
             // A new block carries on from where the light was pointing.
             set([id], spin.key, to: FixtureProfile.places.contains(place) ? place : FixtureProfile.middlePlace)
