@@ -70,6 +70,8 @@ struct RootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // On top, so nothing on the page moves under his finger when it appears.
+            .overlay(alignment: .top) { DarkWarning() }
 
             MasterStrip(openOutput: { showAdvanced = true; page = .output })
         }
@@ -81,6 +83,33 @@ struct RootView: View {
             Button("OK") {}
         } message: {
             Text(model.saveError ?? "")
+        }
+    }
+}
+
+/// Says why the lights are dark, and fixes it. It's a view of its own because it reads the live desk.
+private struct DarkWarning: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let reason = model.state.darkReason {
+            HStack(spacing: 14) {
+                Label(text(reason), systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Button(reason == .blackout ? "Turn off Blackout" : "Turn it up") { model.edit { $0.endDarkness() } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .foregroundStyle(.white)
+            .padding(12)
+            .background(Color.red, in: RoundedRectangle(cornerRadius: 12))
+            .padding(8)
+        }
+    }
+
+    private func text(_ reason: ControlState.DarkReason) -> String {
+        switch reason {
+        case .blackout: "Blackout is on"
+        case .masterDown: "Master brightness is all the way down"
+        case .masterLow: "Master brightness is very low"
         }
     }
 }

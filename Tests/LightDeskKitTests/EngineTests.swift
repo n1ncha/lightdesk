@@ -668,6 +668,18 @@ final class CoreTests: XCTestCase {
         var plain = verse; plain.kintaColors = nil; d.wear(plain, on: k.id); d.show(note: 0); XCTAssertEqual(d.render()[0]![0], 43); d.show(note: 1); XCTAssertEqual(d.render()[0]![0], 58)
     }
 
+    func testSaysWhyTheLightsAreDark() {
+        let l = Fixture(name: "l", profile: .ukingPar)
+        var d = desk(l); d.set([l.id], "dimmer", to: 1)
+        XCTAssertNil(d.darkReason); d.endDarkness(); XCTAssertEqual(d.render()[0]![0], 255)
+        d.master = 0.5; XCTAssertNil(d.darkReason); d.endDarkness(); XCTAssertEqual(d.master, 0.5, "only when there's a warning")
+        d.master = 0.05; XCTAssertEqual(d.darkReason, .masterLow)
+        d.master = 0; XCTAssertEqual(d.darkReason, .masterDown); XCTAssertEqual(d.render()[0]![0], 0)
+        d.blackout = true; XCTAssertEqual(d.darkReason, .blackout)
+        d.endDarkness(); XCTAssertEqual(d.darkReason, .masterDown, "then the other reason"); d.endDarkness()
+        XCTAssertNil(d.darkReason); XCTAssertEqual(d.render()[0]![0], 255)
+    }
+
     func testALookCanHoldAnyKintaColor() {
         let k = Fixture(name: "Kinta", profile: .miniKinta), l = Fixture(name: "l", profile: .ukingPar, address: 17)
         var d = desk(k, l), look = BlockLook(name: "x", red: 0, green: 0, blue: 1)

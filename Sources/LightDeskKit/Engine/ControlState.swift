@@ -21,6 +21,19 @@ public struct ControlState: Sendable {
 
     public init(show: Show = Show()) { self.show = show }
 
+    /// Something that keeps every light dark, whatever the rest of the desk says.
+    public enum DarkReason: Equatable, Sendable { case blackout, masterDown, masterLow }
+
+    public var darkReason: DarkReason? {
+        if blackout { return .blackout }
+        return master < 0.005 ? .masterDown : master < 0.1 ? .masterLow : nil
+    }
+
+    /// Undoes whatever `darkReason` says.
+    public mutating func endDarkness() {
+        if blackout { blackout = false } else if darkReason != nil { master = 1 }
+    }
+
     public var isFading: Bool { !fades.isEmpty }
     public var universes: Set<Int> { Set(show.fixtures.map(\.universe)).union(overrides.keys) }
     public func fixture(_ id: UUID) -> Fixture? { show.fixtures.first { $0.id == id } }
