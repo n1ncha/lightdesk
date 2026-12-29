@@ -169,11 +169,11 @@ extension BlockLook {
         return channel.closest(r: red, g: green, b: blue).map { [leds($0)] } ?? [own]
     }
 
-    /// Its color on one light.
+    /// One plain color for it on a light: the first that the light really makes.
     public func rgb(on light: Fixture?) -> [Double] {
-        if light?.profile.id == FixtureProfile.miniKinta.id, let first = kintaColors?.first,
-           let color = KintaColor.all.first(where: { $0.id == first }) { return color.rgb }
-        return [red, green, blue]
+        guard let light, !light.profile.hasColor, let first = colors(on: light, hasNotes: false).first else { return [red, green, blue] }
+        if first.count == 1 { return first[0] }
+        return KintaColor.all.first { $0.parts == first }?.rgb ?? first[0]
     }
 
     /// Picks a color for the Kinta. With the notes, he can have several.

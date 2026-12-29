@@ -3,8 +3,11 @@ import SwiftUI
 extension BlockLook {
     var color: Color { Color(red: red, green: green, blue: blue) }
 
-    /// Whether black text is easier to read on it.
-    static func isPale(_ c: [Double]) -> Bool { c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1 > 0.55 }
+    /// One plain color for blocks and pads. Only the row of looks shows them all.
+    func shown(on light: Fixture?) -> (color: Color, isPale: Bool) {
+        let c = rgb(on: light)
+        return (Color(red: c[0], green: c[1], blue: c[2]), c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1 > 0.55)
+    }
 }
 
 /// A row for each light, with every color it goes through side by side. Two LEDs at once are one above the other.
@@ -32,9 +35,9 @@ struct LightColors: View {
 
 extension AppModel {
     /// What each of these lights really does with a look in this song.
-    func lightColors(_ look: BlockLook, on lights: [UUID]? = nil) -> [[[[Double]]]] {
+    func lightColors(_ look: BlockLook) -> [[[[Double]]]] {
         let hasNotes = canFollowTune
-        return show.fixtures.filter { lights?.contains($0.id) != false }.map { look.colors(on: $0, hasNotes: hasNotes) }
+        return show.fixtures.map { look.colors(on: $0, hasNotes: hasNotes) }
     }
 }
 
@@ -403,30 +406,12 @@ struct GridTracks: View {
 
     private func draw(_ context: GraphicsContext, _ look: BlockLook?, from: CGFloat, to: CGFloat, track: Int, height: CGFloat) {
         guard let look else { return }
-        guard model.show.fixtures.indices.contains(track) else { return }
-        let light = model.show.fixtures[track], colors = look.colors(on: light, hasNotes: model.canFollowTune)
-        guard let first = colors.first?.first else { return }
+        let shown = look.shown(on: model.show.fixtures.indices.contains(track) ? model.show.fixtures[track] : nil)
         let box = CGRect(x: from + 1, y: CGFloat(track) * height + 3, width: max(2, to - from - 2), height: max(2, height - 6))
-        // Lights with fixed colors can't be dimmed.
-        let strength = light.profile.hasColor ? 0.35 + look.level * 0.55 : 0.9
-        let isPlain = colors.count == 1 && colors[0].count == 1
-        var inside = context
-        inside.clip(to: Path(roundedRect: box, cornerRadius: 5))
-        // A very short block only has room for the first few colors.
-        let shown = colors.prefix(max(1, Int(box.width / 3))), wide = box.width / CGFloat(shown.count)
-        for (i, leds) in shown.enumerated() {
-            let tall = box.height / CGFloat(leds.count)
-            for (j, c) in leds.enumerated() {
-                let place = CGRect(x: box.minX + CGFloat(i) * wide, y: box.minY + CGFloat(j) * tall, width: wide, height: tall)
-                inside.fill(Path(place), with: .color(Color(red: c[0], green: c[1], blue: c[2]).opacity(strength)))
-            }
-        }
+        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(shown.color.opacity(0.35 + look.level * 0.55)))
         guard box.width > 44, box.height > 22 else { return }
         let label = CGRect(x: box.minX + 6, y: box.minY + 4, width: box.width - 10, height: 18)
-        if !isPlain {
-            inside.fill(Path(CGRect(x: box.minX, y: box.minY, width: box.width, height: 22)), with: .color(Color.black.opacity(0.6)))
-        }
-        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(isPlain && BlockLook.isPale(first) ? Color.black : Color.white), in: label)
+        context.draw(Text(look.name).font(.caption.bold()).foregroundStyle(shown.isPale ? Color.black : Color.white), in: label)
     }
 }
 

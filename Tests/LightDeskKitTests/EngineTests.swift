@@ -741,6 +741,8 @@ final class CoreTests: XCTestCase {
         var d = desk(k, l); d.wear(chase, on: k.id); var seen: [[[Double]]] = []
         for _ in 0..<3 { seen.append(parts(Int(d.render()[0]![0]))); d.nextColor(on: [k.id], colors: [k.id: [43, 13, 73]]) }
         XCTAssertEqual(seen, chase.colors(on: k, hasNotes: true), "the same order")
+        XCTAssertEqual(chase.rgb(on: k), [0, 0, 1], "blocks have one plain color, the first"); XCTAssertEqual(chase.rgb(on: l), [1, 0, 0])
+        XCTAssertEqual(BlockLook.starters.last!.rgb(on: l), [0, 1, 1], "a rainbow doesn't look like the red one")
         // Without colors of its own, it can show any of the usual ones, and no others.
         chase.kintaColors = nil; let usual = chase.colors(on: k, hasNotes: true); d.wear(chase, on: k.id); var used = Set<[[Double]]>()
         for i in 0..<200 { d.show(note: Double(i * 37 % 100) / 100, on: [k.id]); used.insert(parts(Int(d.render()[0]![0]))) }
