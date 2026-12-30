@@ -84,9 +84,9 @@ struct GridPanel: View {
                         GridTracks(song: song, window: window, cell: size(ruler), look: look, tool: $tool)
                     }
                     .overlay(alignment: .topLeading) {
-                        GridPlayhead(window: window, isFollowing: isFollowing) { songBar in
+                        GridPlayhead(window: window, isFollowing: isFollowing) { songBar, soon in
                             var new = turner
-                            let next = new.next(songBar: songBar, shown: first, bars: bars, from: ruler.firstBar)
+                            let next = new.next(songBar: songBar, soon: soon, shown: first, bars: bars, from: ruler.firstBar)
                             if new != turner { turner = new }
                             if let next { firstBar = next }
                         }
@@ -435,8 +435,8 @@ struct GridPlayhead: View {
     @Environment(AppModel.self) private var model
     let window: GridWindow
     let isFollowing: Bool
-    /// Gets the bar that the song is in, whenever it moves.
-    let follow: (Int) -> Void
+    /// Gets the bar that the song is in, whenever it moves, and while it plays the one it's about to be in.
+    let follow: (Int, Int?) -> Void
 
     var body: some View {
         let x = window.x(model.songTime)
@@ -445,7 +445,10 @@ struct GridPlayhead: View {
             .offset(x: x)
             .opacity(x >= 0 && x < window.size.width ? 1 : 0)
             .allowsHitTesting(false)
-            .onChange(of: model.songTime) { if isFollowing { follow(window.ruler.bar(at: model.songTime)) } }
+            .onChange(of: model.songTime) {
+                guard isFollowing else { return }
+                follow(window.ruler.bar(at: model.songTime), model.isSongPlaying ? window.ruler.bar(at: model.songTime + 0.8) : nil)
+            }
     }
 }
 

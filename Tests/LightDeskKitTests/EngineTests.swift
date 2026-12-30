@@ -755,6 +755,56 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testSongWaitsThroughAHiccup() {
+        var clock = SongClock(), last = 0.0, late = 0.0
+        clock.report(time: 0, isPlaying: true, at: 100)
+        for i in 1...3600 {
+            let real = Double(i) / 60, now = 100 + real
+            if i % 600 == 0 { late += 0.5 }   // The player stumbles every ten seconds.
+            if i % 6 == 0 { clock.report(time: real - late, isPlaying: true, at: now) }
+            let here = clock.position(at: now)
+            XCTAssertGreaterThanOrEqual(here, last, "at \(real)"); last = here
+            if i % 600 > 60 { XCTAssertEqual(here, real - late, accuracy: 0.06, "caught up at \(real)") }
+        }
+        // Moving in the song, pausing and loops are still followed at once.
+        clock.report(time: last - 0.5, isPlaying: false, at: 160.05); XCTAssertEqual(clock.position(at: 160.05), last - 0.5, accuracy: 0.001)
+        clock.report(time: last - 0.6, isPlaying: true, at: 160.1); XCTAssertEqual(clock.position(at: 160.1), last - 0.6, accuracy: 0.001)
+        clock.report(time: 10, isPlaying: true, at: 160.2); XCTAssertEqual(clock.position(at: 160.2), 10, accuracy: 0.001)
+    }
+
+    func testPageStaysThroughAHiccup() {
+        var t = PageTurner()
+        XCTAssertEqual(t.next(songBar: 4, soon: 4, shown: 0, bars: 4, from: 0), 4)
+        XCTAssertNil(t.next(songBar: 3, soon: 4, shown: 4, bars: 4, from: 0), "fell back a little")
+        XCTAssertNil(t.next(songBar: 4, soon: 4, shown: 4, bars: 4, from: 0))
+        XCTAssertEqual(t.next(songBar: 3, soon: 3, shown: 4, bars: 4, from: 0), 0, "went back for real")
+        XCTAssertEqual(t.next(songBar: 3, soon: nil, shown: 4, bars: 4, from: 0), 0, "moved while paused")
+        XCTAssertNil(t.next(songBar: 3, soon: 4, shown: 0, bars: 4, from: 0), "doesn't turn early")
+    }
+
+    func testSmallClockFixesNeverGoBack() {
+        for bpm in [96.0, 128, 160] {
+            var clock = SongClock(), last = 0.0, turner = PageTurner(), shown = 0, back = 0, turned = 0
+            clock.report(time: 0, isPlaying: true, at: 100)
+            for i in 1...12000 {   // 200 s, looked at 60 times a second
+                let real = Double(i) / 60, now = 100 + real
+                // The player's reports come late, by a different amount each time.
+                if i % 6 == 0 { clock.report(time: max(0, real - Double(i * 7 % 11) * 0.025), isPlaying: true, at: now) }
+                let here = clock.position(at: now)
+                XCTAssertGreaterThanOrEqual(here, last, "at \(real)")
+                if i > 300 { XCTAssertEqual(here, real, accuracy: 0.2) }
+                last = here
+                let time = (here * 10).rounded(.down) / 10
+                if let next = turner.next(songBar: Int(time * bpm / 240), shown: shown, bars: 4, from: 0) {
+                    if next < shown { back += 1 } else { turned += 1 }
+                    shown = next
+                }
+            }
+            XCTAssertEqual(back, 0, "pages only turn forward"); XCTAssertGreaterThan(turned, 15)
+            clock.report(time: 20, isPlaying: true, at: 301); XCTAssertEqual(clock.position(at: 301), 20, accuracy: 0.001, "a real jump back is followed")
+        }
+    }
+
     func testQuarterBeatsNeverFlashTooFast() {
         let lights = [UUID(), UUID(), UUID()], looks = [UUID(), UUID(), UUID()]
         /// Checks every light and the whole room, and gives how often the first light comes on.

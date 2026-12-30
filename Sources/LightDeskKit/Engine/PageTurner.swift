@@ -16,9 +16,11 @@ struct PageTurner: Equatable {
 
     mutating func start() { left = nil }
 
-    /// The bar to show, or nil to stay.
-    mutating func next(songBar: Int, shown: Int, bars: Int, from firstBar: Int) -> Int? {
+    /// The bar to show, or nil to stay. `soon` is the bar the playing song is about to be in.
+    mutating func next(songBar: Int, soon: Int? = nil, shown: Int, bars: Int, from firstBar: Int) -> Int? {
         if songBar >= shown && songBar < shown + bars { left = nil; return nil }
+        // A player that hiccups can fall back a little. Turning back for that would only flicker.
+        if songBar < shown, let soon, soon >= shown { return nil }
         let now = page(songBar, bars, from: firstBar)
         if let left {
             // Zooming isn't the song moving on.

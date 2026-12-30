@@ -227,6 +227,8 @@ public struct Song: Codable, Equatable, Identifiable, Sendable {
 public struct SongClock: Sendable {
     /// Without news for this long the video must be stuck, for example on an advert.
     static let patience = 0.6
+    /// Falling back less than this is a hiccup, not somebody moving in the song.
+    static let hiccup = 1.0
 
     public private(set) var isPlaying = false
     private var rate = 1.0
@@ -234,23 +236,28 @@ public struct SongClock: Sendable {
     private var host = 0.0
     private var lastReport = -1.0
     private var lastNews = 0.0
+    /// After a fix the song waits here until it catches up, instead of going back.
+    private var floor = -Double.infinity
 
     public init() {}
 
     public mutating func report(time new: Double, isPlaying playing: Bool, rate newRate: Double = 1, at now: Double) {
         guard new.isFinite, newRate.isFinite else { return }
-        let expected = position(at: now)
+        let expected = counted(at: now), shown = position(at: now)
         let isNews = new != lastReport
         if isNews { lastReport = new; lastNews = now }
         let error = new - expected
         if !playing || !isPlaying || newRate != rate || abs(error) > 0.35 {
             guard isNews || !playing || !isPlaying else { return }
+            let isHiccup = playing && isPlaying && newRate == rate && new < shown && shown - new < Self.hiccup
             time = new
+            floor = isHiccup ? shown : -.infinity
             if playing && !isPlaying { lastNews = now }
         } else {
             guard isNews else { return }
             // Reports can only be late, so one that is ahead is trusted more.
             time = expected + error * (error > 0 ? 0.3 : 0.1)
+            floor = shown
         }
         host = now
         isPlaying = playing
@@ -258,7 +265,10 @@ public struct SongClock: Sendable {
     }
 
     public func position(at now: Double) -> Double {
-        guard isPlaying else { return time }
-        return time + (min(now, lastNews + Self.patience) - host) * rate
+        isPlaying && now >= host ? max(floor, counted(at: now)) : counted(at: now)
+    }
+
+    private func counted(at now: Double) -> Double {
+        isPlaying ? time + (min(now, lastNews + Self.patience) - host) * rate : time
     }
 }

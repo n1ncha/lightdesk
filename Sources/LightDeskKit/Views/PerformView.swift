@@ -98,7 +98,7 @@ struct PadsPanel: View {
                     GridRulerView(window: window).frame(height: 22)
                     GridTracks(song: song, window: window, cell: 1, look: nil, tool: .constant(.draw)).allowsHitTesting(false)
                 }
-                .overlay(alignment: .topLeading) { GridPlayhead(window: window, isFollowing: false) { _ in } }
+                .overlay(alignment: .topLeading) { GridPlayhead(window: window, isFollowing: false) { _, _ in } }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding(.leading, Self.nameWidth)
             }
