@@ -115,6 +115,11 @@ final class AppModel {
     /// The last time the loop went back: when, and from which place.
     @ObservationIgnored var loopJump: (host: Double, from: Double)?
     @ObservationIgnored var isWrapDue = false
+    /// The playlist that's playing.
+    var run: PlaylistRun?
+    @ObservationIgnored var runNotes = PlaylistNotes()
+    var playlistMessage: String?
+    @ObservationIgnored var isSongsPageShown = false
     /// What the grid last put on each light, or nil if something else may have changed them.
     /// Copied blocks, until another song is opened.
     var gridClip: GridClip?
@@ -189,6 +194,7 @@ final class AppModel {
         if state.isFading != latest.state.isFading { publish(latest.state) }
         followMusic(beats: latest.state.beats)
         followSong()
+        followPlaylist()
         followShowMaking()
         followSync()
     }
@@ -289,13 +295,30 @@ final class AppModel {
 
     func playOrPause() {
         if !isSongPlaying { goToLoop() }
+        runNotes.pausedAt = isSongPlaying ? ProcessInfo.processInfo.systemUptime : nil
         isSongPlaying ? songPlayer.pause() : songPlayer.play()
     }
 
     /// A video has to stay on screen to play. Other songs don't.
-    func leaveSongs() { if song?.videoID != nil { player.pause() } }
+    func leaveSongs() {
+        isSongsPageShown = false
+        guard song?.videoID != nil else { return }
+        if isSongPlaying { runNotes.pausedAt = ProcessInfo.processInfo.systemUptime }
+        player.pause()
+    }
 
-    func pauseSong() { songPlayer.pause() }
+    func pauseSong() {
+        if isSongPlaying { runNotes.pausedAt = ProcessInfo.processInfo.systemUptime }
+        songPlayer.pause()
+    }
+
+    /// Opens a song at its start, even if it's open already.
+    func reopenSong(_ id: UUID) {
+        let isSameVideo = songID == id && song?.videoID != nil
+        if songID == id { songID = nil }
+        openSong(id)
+        if isSameVideo { player.seek(to: 0) }
+    }
 
     var isFileMissing: Bool { song?.audioFile.map { !MusicFiles.exists($0) } ?? false }
 
@@ -372,6 +395,8 @@ final class AppModel {
 
     func openSong(_ id: UUID?) {
         guard id != songID || id == nil else { return }
+        // Choosing another song ends a playlist.
+        if let run, run.songID != id { self.run = nil }
         stopPerforming()
         takes = []
         stopMakingShow()
@@ -491,6 +516,7 @@ final class AppModel {
         isWrapDue = false
         // Aim at when it's heard, not when the video shows it.
         let time = place + speakerDelay + 0.01
+        runNotes.place = time
         songPlayer.seek(to: time)
         let now = ProcessInfo.processInfo.systemUptime
         songClock.report(time: time, isPlaying: false, at: now)

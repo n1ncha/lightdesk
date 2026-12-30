@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Shown in the app, to tell whether an update has arrived.
-let lightDeskVersion = "33"
+let lightDeskVersion = "34"
 
 public typealias NamedColor = (name: String, r: Double, g: Double, b: Double)
 
@@ -35,7 +35,10 @@ public struct LightDeskScene: Scene {
                 .tint(.orange)
                 // Swift Playground's App Preview can start already active, so the
                 // change below may never happen. Start here as well.
-                .onAppear { model.startIfNeeded() }
+                .onAppear {
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    model.startIfNeeded()
+                }
         }
         .onChange(of: phase) { _, newPhase in
             switch newPhase {

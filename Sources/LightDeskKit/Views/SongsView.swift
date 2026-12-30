@@ -5,10 +5,12 @@ struct SongsView: View {
     @Environment(AppModel.self) private var model
     @State private var isAdding = false
     @State private var isListing = false
+    @State private var isPlaylists = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            PlaylistBar()
             if let song = model.song {
                 Picker("Lights follow", selection: Binding(get: { model.songPage }, set: { model.openSongPage($0) })) {
                     Text("Parts").tag(AppModel.SongPage.parts)
@@ -50,7 +52,7 @@ struct SongsView: View {
             }
         }
         .padding(20)
-        .onAppear { model.openLastSong() }
+        .onAppear { model.isSongsPageShown = true; model.openLastSong() }
         .onDisappear { model.stopPerforming(); model.leaveSongs() }
         .sheet(isPresented: $isAdding) { AddSongSheet() }
         .sheet(isPresented: Binding(get: { model.isSyncShown }, set: { model.isSyncShown = $0 }), onDismiss: {
@@ -66,6 +68,7 @@ struct SongsView: View {
             Text(model.addSongProblem ?? "")
         }
         .sheet(isPresented: $isListing) { SongListSheet() }
+        .sheet(isPresented: $isPlaylists) { PlaylistSheet() }
     }
 
     private var header: some View {
@@ -76,6 +79,7 @@ struct SongsView: View {
                 Button { isListing = true } label: { Label("My songs (\(model.show.songs.count))", systemImage: "music.note.list") }
                     .buttonStyle(.borderedProminent)
             }
+            Button { isPlaylists = true } label: { Label("Playlists", systemImage: "list.number") }
             Button { isAdding = true } label: { Label("Add song", systemImage: "plus") }
         }
         .buttonStyle(.bordered)

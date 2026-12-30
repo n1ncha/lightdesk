@@ -282,6 +282,7 @@ public struct Show: Codable, Equatable, Sendable {
     public var looks: [BlockLook] = BlockLook.starters
     /// Newest first.
     public internal(set) var deletedSongs: [DeletedSong] = []
+    public var playlists: [Playlist] = []
 
     public init() {}
 
@@ -297,6 +298,7 @@ public struct Show: Codable, Equatable, Sendable {
         songs = try c.decodeIfPresent([Song].self, forKey: .songs) ?? []
         looks = try c.decodeIfPresent([BlockLook].self, forKey: .looks) ?? BlockLook.starters
         deletedSongs = try c.decodeIfPresent([DeletedSong].self, forKey: .deletedSongs) ?? []
+        playlists = try c.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
     }
 
     public struct BadBackup: Error {}

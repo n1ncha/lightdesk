@@ -726,6 +726,18 @@ final class CoreTests: XCTestCase {
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
     }
 
+    func testPlaylistsAreSavedAndKeepTheirOrder() throws {
+        var show = Show(); let songs = ["a", "b", "c"].map { Song(title: $0, videoID: "abc_DEF-123") }; show.songs = songs
+        let old = try show.backupData(); var json = try JSONSerialization.jsonObject(with: old) as! [String: Any]; json["playlists"] = nil
+        XCTAssertEqual(try Show(backup: JSONSerialization.data(withJSONObject: json)), show, "backups from before playlists still open")
+        var list = Playlist(name: "New Year's Eve"); list.entries = [0, 1, 2, 0].map { .init(songID: songs[$0].id) }; show.playlists = [list]
+        XCTAssertEqual(try Show(backup: show.backupData()), show); XCTAssertEqual(show.entries(of: list).map(\.song.title), ["a", "b", "c", "a"])
+        _ = show.deleteSong(songs[1].id); XCTAssertEqual(show.entries(of: list).map(\.song.title), ["a", "c", "a"])
+        let shown = show.entries(of: list).map(\.entry.id); show.playlists[0].reorder([shown[2], shown[0], shown[1]])
+        XCTAssertEqual(show.entries(of: show.playlists[0]).map(\.entry.id), [shown[2], shown[0], shown[1]])
+        show.bringBackSong(songs[1].id); XCTAssertEqual(show.entries(of: show.playlists[0]).map(\.song.title), ["a", "a", "c", "b"], "a song that comes back is on the list again")
+    }
+
     func testPagesFollowTheSongAndWaitAfterTurningByHand() {
         for start in [0, -5] {
             var t = PageTurner(), shown = start
