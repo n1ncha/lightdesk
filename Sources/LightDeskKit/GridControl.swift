@@ -105,11 +105,29 @@ extension AppModel {
         if isGridOn { playGrid(at: heardSongTime()) }
     }
 
+    /// Works out the safe version only when the drawing or a look changed.
+    private func safeGrid(_ grid: SongGrid) -> FlashGuard {
+        if let safe, safe.grid == grid, safe.looks == show.looks { return safe.guarded }
+        let looks = Dictionary(show.looks.map { ($0.id, $0) }) { first, _ in first }
+        let new = FlashGuard(grid) { looks[$0.lookID]?.keepsOff($0.fixtureID) != false }
+        safe = (grid, show.looks, new)
+        return new
+    }
+
+    /// Keeps blocks on time, because the rest of the screen's work is done less often.
+    func followGrid() {
+        guard isGridOn, isSongPlaying, wornLooks != nil else { return }
+        playGrid(at: gridTime)
+    }
+
+    /// Half a step early on average is closer than always being late.
+    var gridTime: Double { heardSongTime() + 0.0125 }
+
     /// Changes only the lights whose look is different from before.
     func playGrid(at time: Double) {
         guard let grid = song?.grid else { return }
         var looks: [UUID: BlockLook] = [:]
-        for (light, id) in grid.looks(at: time) { looks[light] = show.looks.first { $0.id == id } }
+        for (light, id) in safeGrid(grid).looks(at: time) { looks[light] = show.looks.first { $0.id == id } }
         // Pads win over the drawing.
         for (light, action) in playedPads {
             if case .look(let id) = action { looks[light] = show.looks.first { $0.id == id } } else { looks[light] = nil }

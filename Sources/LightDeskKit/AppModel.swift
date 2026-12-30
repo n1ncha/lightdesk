@@ -119,6 +119,8 @@ final class AppModel {
     /// Copied blocks, until another song is opened.
     var gridClip: GridClip?
     @ObservationIgnored var wornLooks: [UUID: BlockLook]?
+    @ObservationIgnored var safe: (grid: SongGrid, looks: [BlockLook], guarded: FlashGuard)?
+    @ObservationIgnored private var gridTimer: Timer?
     /// For each light, the song time of the last color change made for the tune, and the colors it goes through.
     @ObservationIgnored private var lastColorTimes: [UUID: Double] = [:]
     @ObservationIgnored private var tuneColors: [UUID: [Int]] = [:]
@@ -172,6 +174,9 @@ final class AppModel {
         guard refreshTimer == nil else { return }
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
+        }
+        gridTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followGrid() }
         }
     }
 
@@ -538,7 +543,7 @@ final class AppModel {
         guard isSongPlaying else { return }
         // Half a screen refresh early on average is closer than always being late.
         let section = song.section(at: time + 0.03)
-        if isGridOn { playGrid(at: time + 0.03) } else if let section { play(section) }
+        if isGridOn { playGrid(at: gridTime) } else if let section { play(section) }
         // The lights that follow the tune, or nil for all of them.
         let singers = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.followsTune).keys) : nil
         let turners = isGridOn ? Set((wornLooks ?? [:]).filter(\.value.turnsWithNotes).keys) : nil

@@ -97,7 +97,7 @@ public struct SongGrid: Codable, Equatable, Sendable {
     public init(isOn: Bool = true, blocks: [LightBlock] = []) { self.isOn = isOn; self.blocks = blocks }
 
     /// Leftovers shorter than this would only flicker.
-    static let shortest = 0.1
+    static let shortest = 0.08
     static let most = 20_000
 
     var isValid: Bool {
@@ -212,12 +212,17 @@ public struct GridRuler: Equatable, Sendable {
     }
 
     public func beat(at time: Double) -> Double { (time - one) * bpm / 60 }
+    func bar(at time: Double) -> Int { Int((beat(at: time) / 4 + 1e-6).rounded(.down)) }
     public func time(ofBeat beat: Double) -> Double { one + beat * 60 / bpm }
     /// The bar that the song starts in. A bar is four beats.
     public var firstBar: Int { Int((beat(at: 0) / 4 + 1e-6).rounded(.down)) }
 
-    /// Cell sizes in beats. Blinking on cells this long stays slower than three flashes a second.
-    public var cells: [Double] { [0.5, 1, 2, 4].filter { $0 * 60 / bpm >= 0.18 } }
+    /// Cell sizes in beats. Blinking on cells this long stays slower than three flashes a second, except on
+    /// quarter beats, where `FlashGuard` leaves some out.
+    public var cells: [Double] {
+        let usual = [0.5, 1, 2, 4].filter { $0 * 60 / bpm >= 0.18 }
+        return hasBeat && usual.first == 0.5 ? [0.25] + usual : usual
+    }
 
     /// The whole cells touched between two times.
     public func snap(_ a: Double, _ b: Double, cell: Double) -> (from: Double, to: Double) {

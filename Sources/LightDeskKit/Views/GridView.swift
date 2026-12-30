@@ -57,7 +57,8 @@ struct GridPanel: View {
     @State private var bars = 4
     @State private var firstBar: Int?
     /// Turns pages while the song plays.
-    @State private var isFollowing = true
+    @AppStorage("gridFollowsSong") private var isFollowing = true
+    @State private var turner = PageTurner()
     @State private var isClearing = false
     @State private var isCopying = false
 
@@ -83,7 +84,12 @@ struct GridPanel: View {
                         GridTracks(song: song, window: window, cell: size(ruler), look: look, tool: $tool)
                     }
                     .overlay(alignment: .topLeading) {
-                        GridPlayhead(window: window, isFollowing: isFollowing) { firstBar = $0 }
+                        GridPlayhead(window: window, isFollowing: isFollowing) { songBar in
+                            var new = turner
+                            let next = new.next(songBar: songBar, shown: first, bars: bars, from: ruler.firstBar)
+                            if new != turner { turner = new }
+                            if let next { firstBar = next }
+                        }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -126,7 +132,7 @@ struct GridPanel: View {
                 ForEach(ruler.cells, id: \.self) { beats in Text(cellName(beats, ruler)).tag(beats) }
             }
             .pickerStyle(.segmented)
-            .frame(width: 180)
+            .frame(width: 220)
         }
         let undoing = HStack(spacing: 12) {
             Button { model.undoGrid() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
@@ -143,13 +149,15 @@ struct GridPanel: View {
                     sizing
                 }
             }
-            if let hint { Text(hint).font(.footnote).foregroundStyle(.secondary) }
+            if let hint = hint(ruler) { Text(hint).font(.footnote).foregroundStyle(.secondary) }
         }
         .buttonStyle(.bordered)
     }
 
-    private var hint: String? {
+    private func hint(_ ruler: GridRuler) -> String? {
         switch tool {
+        case .draw where size(ruler) == 0.25:
+            return "Zoom in to draw ¼ beats. Blinks faster than about 3 a second aren't safe, so the lights skip some of those."
         case .draw, .erase: return nil
         case .copy: return "Highlight the blocks you want to copy. Slide up or down to take more than one light. Zoom out for a longer part."
         case .paste:
@@ -160,7 +168,7 @@ struct GridPanel: View {
     }
 
     private func cellName(_ beats: Double, _ ruler: GridRuler) -> String {
-        if ruler.hasBeat { return beats == 0.5 ? "½" : "\(Int(beats))" }
+        if ruler.hasBeat { return beats == 0.25 ? "¼" : beats == 0.5 ? "½" : "\(Int(beats))" }
         return beats == 0.5 ? "¼ s" : beats == 1 ? "½ s" : "\(Int(beats / 2)) s"
     }
 
@@ -219,7 +227,7 @@ struct GridPanel: View {
                 .disabled(bars <= 1).accessibilityLabel("Zoom in")
             Button { bars = min(32, bars * 2) } label: { Image(systemName: "minus.magnifyingglass") }
                 .disabled(bars >= 32).accessibilityLabel("Zoom out")
-            Button { isFollowing.toggle() } label: {
+            Button { isFollowing.toggle(); turner.start() } label: {
                 Label("Follow song", systemImage: isFollowing ? "checkmark.circle.fill" : "circle")
             }
         }
@@ -243,7 +251,8 @@ struct GridPanel: View {
 
     private func turn(to bar: Int, _ ruler: GridRuler, _ last: Int) {
         firstBar = min(last, max(ruler.firstBar, bar))
-        isFollowing = false
+        // Follow song stays as it was.
+        turner.turnedByHand(songBar: ruler.bar(at: model.songTime), bars: bars, from: ruler.firstBar)
     }
 }
 
@@ -399,6 +408,12 @@ struct GridTracks: View {
             let line = CGRect(x: CGFloat(beat) * window.beatWidth, y: 0, width: isBar ? 2 : 1, height: size.height)
             context.fill(Path(line), with: .color(Color.white.opacity(isBar ? 0.3 : 0.1)))
         }
+        if cell == 0.25 && window.beatWidth > 32 {
+            for quarter in 0..<(window.bars * 16) where quarter % 4 != 0 {
+                let line = CGRect(x: CGFloat(quarter) * window.beatWidth / 4, y: 0, width: 1, height: size.height)
+                context.fill(Path(line), with: .color(Color.white.opacity(0.05)))
+            }
+        }
         for track in 1..<max(2, tracks) {
             context.fill(Path(CGRect(x: 0, y: CGFloat(track) * height, width: size.width, height: 1)), with: .color(Color.black))
         }
@@ -420,7 +435,8 @@ struct GridPlayhead: View {
     @Environment(AppModel.self) private var model
     let window: GridWindow
     let isFollowing: Bool
-    let turnPage: (Int) -> Void
+    /// Gets the bar that the song is in, whenever it moves.
+    let follow: (Int) -> Void
 
     var body: some View {
         let x = window.x(model.songTime)
@@ -429,16 +445,7 @@ struct GridPlayhead: View {
             .offset(x: x)
             .opacity(x >= 0 && x < window.size.width ? 1 : 0)
             .allowsHitTesting(false)
-            .onChange(of: model.songTime) { follow() }
-    }
-
-    private func follow() {
-        guard isFollowing else { return }
-        let bar = Int((window.ruler.beat(at: model.songTime) / 4 + 1e-6).rounded(.down))
-        guard bar < window.firstBar || bar >= window.firstBar + window.bars else { return }
-        // Pages always start in the same places.
-        let pages = (Double(bar - window.ruler.firstBar) / Double(window.bars)).rounded(.down)
-        turnPage(window.ruler.firstBar + max(0, Int(pages)) * window.bars)
+            .onChange(of: model.songTime) { if isFollowing { follow(window.ruler.bar(at: model.songTime)) } }
     }
 }
 

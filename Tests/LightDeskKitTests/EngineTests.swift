@@ -607,6 +607,7 @@ final class CoreTests: XCTestCase {
         let back = r.snap(11.3, 10.7, cell: 1); XCTAssertEqual(back.from, s.from); XCTAssertEqual(back.to, s.to)
         XCTAssertEqual(r.snap(0.1, 0.1, cell: 4).from, 0)
         song.setTapped(bpm: 200, at: 0); XCTAssertEqual(GridRuler(song).cells, [1, 2, 4], "no fast blinking")
+        song.setTapped(bpm: 160, at: 0); XCTAssertEqual(GridRuler(song).cells, [0.25, 0.5, 1, 2, 4])
     }
 
     func testBlocksRunLights() {
@@ -723,6 +724,62 @@ final class CoreTests: XCTestCase {
         }
         let low = [0.1, 0.2, 0.1, 0.3, 0.1, 0.2, 0.3, 0.1], song = SongAnalysis(parts: [], notes: low.enumerated().map { .init(time: Double($0.offset), pitch: $0.element) }, end: 9)
         let high = song.notes.map { song.isHigh($0) }; XCTAssertTrue(high.contains(true) && high.contains(false), "a low verse still goes both ways"); XCTAssertTrue(high[3]); XCTAssertFalse(high[4])
+    }
+
+    func testPagesFollowTheSongAndWaitAfterTurningByHand() {
+        for start in [0, -5] {
+            var t = PageTurner(), shown = start
+            func play(_ bar: Int, _ bars: Int = 4) { if let next = t.next(songBar: start + bar, shown: shown, bars: bars, from: start) { shown = next } }
+            for bar in 0..<10 { play(bar); XCTAssertEqual(shown, start + bar / 4 * 4) }
+            // He goes back two pages while the song is in bar 9.
+            shown = start; t.turnedByHand(songBar: start + 9, bars: 4, from: start)
+            for bar in 9..<12 { play(bar); XCTAssertEqual(shown, start, "stays where he went") }
+            play(12); XCTAssertEqual(shown, start + 12, "then follows again"); play(16); XCTAssertEqual(shown, start + 16)
+            // Zooming while he's away doesn't pull him back. Scrubbing does.
+            shown = start; t.turnedByHand(songBar: start + 17, bars: 4, from: start); play(17, 2); play(17, 2); XCTAssertEqual(shown, start); play(18, 2); XCTAssertEqual(shown, start + 18)
+            shown = start; t.turnedByHand(songBar: start + 18, bars: 4, from: start); play(30); XCTAssertEqual(shown, start + 28)
+            // Turning Follow song on goes straight to the song.
+            shown = start; t.turnedByHand(songBar: start + 30, bars: 4, from: start); t.start(); play(30); XCTAssertEqual(shown, start + 28)
+        }
+    }
+
+    func testQuarterBeatsNeverFlashTooFast() {
+        let lights = [UUID(), UUID(), UUID()], looks = [UUID(), UUID(), UUID()]
+        /// Checks every light and the whole room, and gives how often the first light comes on.
+        func check(_ g: SongGrid, _ what: String, to end: Double) -> Int {
+            let safe = FlashGuard(g), dt = 0.002; var was: [UUID: UUID] = [:], cameOn: [UUID: Double] = [:], changed: [UUID: Double] = [:], room = -9.0, count = 0
+            for i in 0..<Int(end / dt) {
+                let t = Double(i) * dt, now = safe.looks(at: t)
+                if was.isEmpty && !now.isEmpty { XCTAssertGreaterThan(t - room, 0.34, "room, \(what) at \(t)"); room = t }
+                for l in lights where was[l] != now[l] && now[l] != nil {
+                    if was[l] == nil { XCTAssertGreaterThan(t - cameOn[l, default: -9], 0.34, "light, \(what) at \(t)"); cameOn[l] = t; if l == lights[0] { count += 1 } }
+                    else { XCTAssertGreaterThan(t - changed[l, default: -9], 0.16, "color, \(what) at \(t)") }
+                    changed[l] = t
+                }
+                was = now
+            }
+            return count
+        }
+        for bpm in [70.0, 100, 120, 140, 166] {
+            let q = 15 / bpm; var blink = SongGrid(), chase = SongGrid(), colors = SongGrid(), sides = SongGrid()
+            for i in 0..<64 { let a = Double(i) * q, b = a + q
+                if i % 2 == 0 { blink.paint(looks[0], on: lights[0], from: a, to: b); sides.paint(looks[0], on: lights[i / 2 % 2], from: a, to: b) }
+                chase.paint(looks[0], on: lights[i % 3], from: a, to: b); colors.paint(looks[i % 3], on: lights[0], from: a, to: b) }
+            XCTAssertGreaterThan(check(blink, "blink \(bpm)", to: 64 * q), 8, "it still blinks"); _ = check(chase, "chase \(bpm)", to: 64 * q)
+            _ = check(sides, "sides \(bpm)", to: 64 * q); XCTAssertEqual(check(colors, "colors \(bpm)", to: 64 * q), 1, "never dark")
+        }
+        // A mess.
+        for _ in 0..<30 { var g = SongGrid(); for _ in 0..<150 { let a = Double.random(in: 0..<15, using: &random); g.paint(looks.randomElement(using: &random)!, on: lights.randomElement(using: &random)!, from: a, to: a + Double.random(in: 0.09..<0.6, using: &random)) }
+            _ = check(g, "random", to: 16) }
+        // Everything that could be drawn before plays exactly the same.
+        for bpm in [60.0, 97, 120, 166] { let h = 30 / bpm; var g = SongGrid()
+            for l in lights { for i in 0..<120 where Bool.random(using: &random) { g.paint(looks.randomElement(using: &random)!, on: l, from: Double(i) * h, to: Double(i + 1) * h) } }
+            let safe = FlashGuard(g); for i in 0..<480 { let t = (Double(i) + 0.5) * h / 4; XCTAssertEqual(safe.looks(at: t), g.looks(at: t), "\(bpm) at \(t)") } }
+        // A single quarter, and a long block soon after a short one.
+        var g = SongGrid(); g.paint(looks[0], on: lights[0], from: 1, to: 1.125); g.paint(looks[0], on: lights[0], from: 1.25, to: 3)
+        let safe = FlashGuard(g); XCTAssertEqual([0.99, 1.01, 1.12, 1.13, 1.3, 1.4, 2.9, 3.1].map { safe.looks(at: $0)[lights[0]] != nil }, [false, true, true, false, false, true, true, false])
+        // A light that its look keeps off isn't lit.
+        XCTAssertTrue(FlashGuard(g) { _ in true }.looks(at: 2).isEmpty)
     }
 
     func testShownColorsAreTheRealOnes() {
